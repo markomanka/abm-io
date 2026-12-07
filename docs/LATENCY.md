@@ -55,17 +55,17 @@ sums taken in a fixed order. The test is experiment 2.
 ## The experiments
 
 1. **Straggling within a node.** `bench/straggler_bench.cc`: W workers pack their own agents each step and
-   wait for each other; it reports each worker's times, the per-step maximum, and the loss, the mean step
-   over the median worker time, minus one. An optional thread compresses continuously, standing in for a
-   checkpoint written behind the simulation, unpinned or on a chosen CPU. The output records kernel, CPU
-   and NUMA counts, SMT, frequency governor and load. Run on a dedicated machine, with W equal to the cores
-   and to the cores less one, pinned and not, with no compressing thread, one on a spare core and one
-   sharing a worker's core. It decides, with thresholds proposed in advance: if the pinned loss without
-   the compressing thread is below 5%, reworking the threading of BioDynaMo is not where the time goes; if
-   the compressing thread on a spare core adds less than 2% to the loss, a checkpoint thread needs a spare
-   core and nothing more; if it adds more, its placement and priority become experiment 3's first question.
-   Status: harness written; a run on a two-CPU virtual machine shows it separating the cases, which is not
-   a finding.
+   wait for each other; it reports each worker's times, the per-step maximum, and the loss, the mean step over
+   the median worker time, minus one. An optional thread compresses continuously, standing in for a checkpoint
+   written behind the simulation, unpinned or on a chosen CPU. The output records kernel, CPU and NUMA counts,
+   SMT, frequency governor and load. Run on a dedicated machine, with W equal to the cores and to the cores
+   less one, pinned and not, with no compressing thread, one on a spare core and one sharing a worker's core.
+   It decides, with thresholds fixed on 7 December 2026 before any run (by judgement: no cost reference was
+   found to derive them from): if the pinned loss without the compressing thread is below 5%, reworking the
+   threading of BioDynaMo is not where the time goes; if the compressing thread on a spare core adds less than
+   2% to the loss, a checkpoint thread needs a spare core and nothing more; if it adds more, its placement and
+   priority become experiment 3's first question. Status: harness written; a run on a two-CPU virtual machine
+   shows it separating the cases, which is not a finding.
 2. **Thread-count invariance** (in BioDynaMo's fork). The same model and seed on 1, 4 and N threads,
    checkpointed at step k, compared bit for bit. It decides whether BioDynaMo is deterministic across
    thread counts today, which any change to its threading presupposes.
