@@ -45,6 +45,7 @@ simulators connect.
 | `docs/RATIONALE.md` | Decisions that were questioned: what was rejected, why, and what would change our mind |
 | `docs/GENERATOR.md` | How `abm-gen` writes type descriptions from a simulator's C++ headers |
 | `docs/STORAGE-BACKENDS.md` | A design note: one contract, several places to put the bytes |
+| `docs/LATENCY.md` | A design note: what a step waits for, what threading may change, and the experiments deciding it |
 | `docs/LEARNED-OPERATIONS.md` | A design note: keeping learned operations and live experimental data possible |
 
 ## Build and test

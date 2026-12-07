@@ -9,6 +9,12 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Added
 
+- `docs/LATENCY.md`, a design note on what a simulation step waits for and what threading may change
+  without touching the biology, with five experiments and what each decides; and `bench/straggler_bench.cc`,
+  the harness of the first, which measures how much a step loses to its slowest worker, with or without a
+  thread compressing beside the workers, and records the machine's state with the numbers. A smoke test
+  checks that it runs; its numbers mean something on a dedicated machine only.
+
 - The walk over lists of behaviours (`abmio/visit.h`, part of #72): `ForEachElement` gives each element of a
   polymorphic list as its own type with its type identifier, and `AppendElement` builds an element back
   from an identifier, for `std::vector` of raw or unique pointers and for a simulator's own container
