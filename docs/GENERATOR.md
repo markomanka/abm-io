@@ -92,8 +92,21 @@ BioDynaMo:
 | `InlineVector<Behavior*, N>` | a polymorphic list of behaviours, with `Size`, `At` and `Append` |
 
 The base of a polymorphic list also needs the concrete types that may appear in it, as `using Subtypes =
-std::tuple<…>` in its specialisation; `abm-gen` is to emit it from the behaviour classes it finds (issue
-#10), and until it does, the adapter writes it.
+std::tuple<…>` in its specialisation. `abm-gen` writes it for every described type from which a class
+marked with the behaviour macro derives: the concrete behaviour classes deriving from it, and the type
+itself if it is one, in the order the header describes them. A class with a pure virtual function is left
+out, since a list cannot be rebuilt with it. For BioDynaMo this is `bdm::Behavior`, with BioDynaMo's
+behaviours and the model's together:
+
+```cpp
+  using Subtypes = std::tuple<
+      bdm::GrowthDivision,
+      model::Pulse>;
+```
+
+The list holds only the behaviours in what `abm-gen` was given, and a checkpoint holding any other is
+refused on reading, by name. So `abm-gen` is to be given every header whose behaviours a model may attach,
+BioDynaMo's included, which the build step of the adapter (issue #19) is to do.
 
 `real_t` needs nothing: it is `double` or `float`, whichever BioDynaMo was built with. A member of a type
 neither known nor declared fails to compile, at the generated line that names the field.

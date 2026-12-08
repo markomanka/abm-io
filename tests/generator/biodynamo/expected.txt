@@ -10,6 +10,7 @@
 #include "core/behavior/secretion.h"
 #include "core/behavior/stateless_behavior.h"
 #include "core/behavior/growth_division.h"
+#include <tuple>
 #include "abmio/schema.h"
 
 namespace abmio {
@@ -128,6 +129,13 @@ struct TypeTraits<bdm::Behavior> {
   static constexpr const char* kName = "bdm::Behavior";
   static constexpr uint32_t kVersion = 1;
   using Base = void;
+  using Subtypes = std::tuple<
+      bdm::GeneRegulation,
+      bdm::Chemotaxis,
+      bdm::RegulatoryNetwork,
+      bdm::Secretion,
+      bdm::StatelessBehavior,
+      bdm::GrowthDivision>;
   template <class V>
   static void Visit(V& v) {
     v(Field("copy_mask"), &bdm::Behavior::copy_mask_);

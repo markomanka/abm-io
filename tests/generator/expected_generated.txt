@@ -3,6 +3,7 @@
 #include "bdm_like.h"
 #include "my_model.h"
 #include "bdm_adapter.h"
+#include <tuple>
 #include "abmio/schema.h"
 
 namespace abmio {
@@ -62,6 +63,9 @@ struct TypeTraits<bdm::Behavior> {
   static constexpr const char* kName = "bdm::Behavior";
   static constexpr uint32_t kVersion = 1;
   using Base = void;
+  using Subtypes = std::tuple<
+      bdm::GrowthDivision,
+      model::Pulse>;
   template <class V>
   static void Visit(V& v) {
     v(Field("copy_mask"), &bdm::Behavior::copy_mask_);
@@ -91,6 +95,17 @@ struct TypeTraits<model::MyCell> {
     v(Field("cell_type"), &model::MyCell::cell_type_);
     v(Field("fate"), &model::MyCell::fate_);
     v(Field("concentrations").Unit("uM").Roles(Role::kCheckpoint | Role::kExport), &model::MyCell::concentrations_);
+  }
+};
+
+template <>
+struct TypeTraits<model::Pulse> {
+  static constexpr const char* kName = "model::Pulse";
+  static constexpr uint32_t kVersion = 1;
+  using Base = bdm::Behavior;
+  template <class V>
+  static void Visit(V& v) {
+    v(Field("period"), &model::Pulse::period_);
   }
 };
 

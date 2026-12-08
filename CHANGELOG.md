@@ -9,6 +9,11 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Added
 
+- `abm-gen` writes `using Subtypes = std::tuple<…>` for every described type from which a behaviour
+  derives (part of #10): the concrete behaviour classes it found, the simulator's and the model's
+  together, so that the adapter no longer writes it. Classes with a pure virtual function are left out.
+  Among BioDynaMo's classes this is `bdm::Behavior`, with its six behaviours.
+
 - Maps as members (#86): a `std::map` or `std::unordered_map` from integer keys or agent references to a
   scalar or a fixed-size array is described as a field of kind `map`, with its keys' element type in the
   schema, and stored in checkpoints as `keys`, `values` and `offsets`, each row's entries sorted by key so
