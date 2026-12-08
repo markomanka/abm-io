@@ -295,6 +295,21 @@ Status CheckpointReader::OpenTable(const std::string& path,
   if (differs.empty()) {
     differs = FirstDifference(units, detail::UnitsOf(spec), "unit");
   }
+  // Enumerations, by name and value: the same integers under reordered or
+  // renamed enumerators are not the same state. A table without
+  // enumerations has no such attribute, as files written before 0.4 have none.
+  std::string enumerators;
+  if (differs.empty() && h5::HasAttribute(group.get(), "abmio_enumerators")) {
+    if (h5::ReadAttribute(group.get(), "abmio_enumerators", &enumerators,
+                          why) != Status::kOk) {
+      return Fail(Status::kCorrupt, why,
+                  why_not + "its enumerators cannot be read");
+    }
+  }
+  if (differs.empty()) {
+    differs = FirstDifference(enumerators, detail::EnumeratorsOf(spec),
+                              "enumerators");
+  }
   if (!differs.empty()) {
     return Fail(Status::kBadSchema, why, why_not + differs);
   }

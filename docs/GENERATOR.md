@@ -137,7 +137,7 @@ above. Seven do not, and an eighth needs a check; how each is handled was decide
 | Member | What it is | Handled by |
 | --- | --- | --- |
 | `GeneRegulation::first_derivatives_`, `RegulatoryNetwork::rhs_`, `jacob_`, `out_` | the model's equations, as `std::function` | omitted (side file); the behaviour is to store a name per function, and the model registers its functions by name before restoring |
-| `Secretion::mode_`, `RegulatoryNetwork::method_` | enumerations | stored as the underlying integer, with the enumerator names that `abm-gen` reads from the header, so that a reordered enumeration is caught on resume |
+| `Secretion::mode_`, `RegulatoryNetwork::method_` | enumerations | stored as the underlying integer, with the enumerator names that `abm-gen` reads from the header, so that a reordered enumeration is caught on resume. The library side is in place (`abmio::EnumTraits`, checked on resume); `abm-gen` does not write `EnumTraits` yet |
 | `Chemotaxis::dgrid_`, `Secretion::dgrid_` | a pointer to a diffusion grid | stored as the grid's substance identifier, with a table of identifiers and substance names once per checkpoint; the adapter looks the grid up on restore |
 | `RegulatoryNetwork::current_species_`, `previous_species_` | Boost uBLAS vectors | the adapter's `FieldTraits`, as variable-size arrays; see below |
 | `NeuronSoma::daughters_coord_` | `std::unordered_map<AgentUid, Real3>` | maps in the library: keys and values with offsets, sorted by key so that files stay identical in bytes; the soma only looks entries up, so the order does not matter on restore |

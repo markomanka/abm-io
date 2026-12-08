@@ -52,6 +52,11 @@ class PerElement {
       VisitDeclared(member);
     } else if constexpr (kIsElement<M>) {
       v_(member);
+    } else if constexpr (std::is_enum_v<M>) {
+      // As its underlying integer, so that visitors see arithmetic types only.
+      auto value = static_cast<std::underlying_type_t<M>>(member);
+      v_(value);
+      member = static_cast<M>(value);
     } else if constexpr (std::is_array_v<M> || IsStdArray<M>::value) {
       for (auto& element : member) {
         v_(element);

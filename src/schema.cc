@@ -187,6 +187,24 @@ Status CheckField(const FieldDescription& f, const Schema& schema,
       }
       break;
   }
+  if (!f.enumerators.empty()) {
+    if (f.kind != Kind::kScalar ||
+        !(IsSignedInteger(f.element) || IsUnsignedInteger(f.element))) {
+      return Fail(why, where + ": only an integer scalar has enumerators");
+    }
+    for (std::size_t i = 0; i < f.enumerators.size(); ++i) {
+      const std::string& name = f.enumerators[i].first;
+      if (name.empty() || name.find_first_of(",:;=") != std::string::npos) {
+        return Fail(why,
+                    where + ": an enumerator needs a name without , : ; =");
+      }
+      for (std::size_t j = 0; j < i; ++j) {
+        if (f.enumerators[j].first == name) {
+          return Fail(why, where + ": enumerator " + name + " appears twice");
+        }
+      }
+    }
+  }
   if (f.stored != ElementType::kNone && f.stored != f.element &&
       !CanStoreAs(f.element, f.stored)) {
     return Fail(why,
@@ -336,6 +354,15 @@ void Fields(const std::vector<FieldDescription>& fields, std::string* out) {
     Quote(ToString(f.stored), out);
     *out += ",\"record_type\":";
     Id(f.record_type, out);
+    if (!f.enumerators.empty()) {
+      *out += ",\"enumerators\":[";
+      for (std::size_t e = 0; e < f.enumerators.size(); ++e) {
+        *out += e == 0 ? "{\"name\":" : ",{\"name\":";
+        Quote(f.enumerators[e].first, out);
+        *out += ",\"value\":" + std::to_string(f.enumerators[e].second) + "}";
+      }
+      *out += "]";
+    }
     *out += ",\"roles\":[";
     const char* separator = "";
     for (const auto& role : {std::make_pair(Role::kCheckpoint, "checkpoint"),

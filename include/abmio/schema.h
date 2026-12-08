@@ -30,6 +30,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #include "abmio/status.h"
 
@@ -172,6 +173,12 @@ struct Field {
   bool reference = false;
 };
 
+// One enumerator of an enumeration: its name in the source and its value.
+struct Enumerator {
+  std::string_view name;
+  int64_t value;
+};
+
 struct FieldDescription {
   std::string name;
   Kind kind = Kind::kScalar;
@@ -183,6 +190,10 @@ struct FieldDescription {
   Role roles = Role::kAll;
   std::string unit;
   std::string term;
+  // For a member of enumeration type: its enumerators, in declaration order.
+  // The value is stored as the underlying integer (`element`); the names are
+  // recorded with it so that a resume can refuse a changed enumeration.
+  std::vector<std::pair<std::string, int64_t>> enumerators;
 };
 
 struct TypeDescription {
@@ -231,6 +242,18 @@ Status Validate(const Schema& schema, std::string* why = nullptr);
 template <class T>
 struct TypeTraits;
 
+// The enumerators of an enumeration used as a member, specialised once per
+// enumeration (abm-gen writes them from the header). Required: a member of
+// enumeration type without it does not compile, since its values alone would
+// not show a reordered or renumbered enumeration. For example:
+//   template <>
+//   struct EnumTraits<Secretion::Mode> {
+//     static constexpr std::array<Enumerator, 2> kEnumerators = {
+//         {{"kConstant", 0}, {"kPulsed", 1}}};
+//   };
+template <class E>
+struct EnumTraits;
+
 // Customisation point for a simulator's own member types (docs/GENERATOR.md),
 // specialised once per simulator in its adapter. A specialisation provides:
 //   static constexpr Kind kKind;          // kScalar, kArray, kVector or
@@ -278,6 +301,24 @@ struct HasExplicitId : std::false_type {};
 template <class T>
 struct HasExplicitId<T, std::void_t<decltype(TypeTraits<T>::kId)>>
     : std::true_type {};
+
+template <class E, class = void>
+struct HasEnumTraits : std::false_type {};
+template <class E>
+struct HasEnumTraits<E, std::void_t<decltype(EnumTraits<E>::kEnumerators)>>
+    : std::true_type {};
+
+// Whether `value`, an enumeration's underlying integer, is one of its
+// enumerators.
+template <class E, class U>
+bool IsEnumerator(U value) {
+  for (const Enumerator& e : EnumTraits<E>::kEnumerators) {
+    if (e.value == static_cast<int64_t>(value)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 template <class T, class = void>
 struct HasTerm : std::false_type {};
@@ -407,6 +448,16 @@ FieldDescription ShapeOf() {
   FieldDescription d;
   if constexpr (HasFieldTraits<M>::value) {
     d = ShapeOfDeclared<M>();
+  } else if constexpr (std::is_enum_v<M>) {
+    static_assert(HasEnumTraits<M>::value,
+                  "abm-io stores an enumeration as its underlying integer and "
+                  "needs its enumerators: specialise abmio::EnumTraits for it "
+                  "(abm-gen writes it from the header)");
+    d.kind = Kind::kScalar;
+    d.element = ElementOf<std::underlying_type_t<M>>();
+    for (const Enumerator& e : EnumTraits<M>::kEnumerators) {
+      d.enumerators.emplace_back(std::string(e.name), e.value);
+    }
   } else if constexpr (kIsElement<M>) {
     d.kind = Kind::kScalar;
     d.element = ElementOf<M>();

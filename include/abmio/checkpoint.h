@@ -439,6 +439,17 @@ class BlockScatter {
           member[i] = element;
         }
       }
+    } else if constexpr (std::is_enum_v<M>) {
+      // Only an enumerator: a damaged file cannot make an invalid value.
+      std::underlying_type_t<M> value{};
+      take(value);
+      if (!mismatched_ && !IsEnumerator<M>(value)) {
+        error_ = std::string(f.name) + ": " +
+                 std::to_string(static_cast<int64_t>(value)) +
+                 " is not one of its enumerators";
+        return;
+      }
+      member = static_cast<M>(value);
     } else {
       PerElement<ByteTaker> elements(take);
       elements(f, member);
@@ -473,9 +484,11 @@ class BlockScatter {
 /// What a table records about its type, beside the columns, so that a resume
 /// can refuse a model that changed: each type's version, base first, as
 /// "name=version;name=version", and each checkpoint field's unit, as
-/// "field=unit;field=unit", for fields that have one.
+/// "field=unit;field=unit", for fields that have one, and each enumeration's
+/// enumerators, as "field=name:value,name:value;field=...".
 std::string VersionsOf(const TableSpec& spec);
 std::string UnitsOf(const TableSpec& spec);
+std::string EnumeratorsOf(const TableSpec& spec);
 
 /// The descriptions of T's base types, outermost first, then T's own.
 template <class T>
