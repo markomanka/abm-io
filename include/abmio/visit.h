@@ -117,7 +117,9 @@ std::vector<uint32_t> ElementSizes(Role roles) {
     sizes = ElementSizes<Base>(roles);
   }
   for (const FieldDescription& f : Describe<T>().fields) {
-    if (!HasRole(f.roles, roles)) {
+    // Only fixed-size fields: a map's count is that of each of its values.
+    if (!HasRole(f.roles, roles) ||
+        (f.kind != Kind::kScalar && f.kind != Kind::kArray)) {
       continue;
     }
     for (uint32_t i = 0; i < f.count; ++i) {
