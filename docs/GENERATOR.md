@@ -78,7 +78,8 @@ The macro names are configuration: another simulator names its own.
 
 `abm-gen` does not interpret member types. It emits a pointer to each member, and the compiler works out the
 member's shape through `ShapeOf` in `abmio/schema.h`: arithmetic types, fixed arrays, `std::array`,
-`std::vector`, `std::string`, described types and lists of pointers to described types are known.
+`std::vector`, `std::string`, described types, lists of pointers to described types, and `std::map` and
+`std::unordered_map` from integer keys to scalars or fixed arrays are known.
 
 A simulator's own types are declared once, in its adapter, by specialising `abmio::FieldTraits`. For
 BioDynaMo:
@@ -162,7 +163,7 @@ above. Seven do not, and an eighth needs a check; how each is handled was decide
 | `Secretion::mode_`, `RegulatoryNetwork::method_` | enumerations | stored as the underlying integer, with the enumerator names that `abm-gen` reads from the header, so that a reordered enumeration is caught on resume. `abm-gen` writes `abmio::EnumTraits` for `bdm::InteractionMode` and `bdm::ODE_solver` |
 | `Chemotaxis::dgrid_`, `Secretion::dgrid_` | a pointer to a diffusion grid | stored as the grid's substance identifier, with a table of identifiers and substance names once per checkpoint; the adapter looks the grid up on restore |
 | `RegulatoryNetwork::current_species_`, `previous_species_` | Boost uBLAS vectors | the adapter's `FieldTraits`, as variable-size arrays; see below |
-| `NeuronSoma::daughters_coord_` | `std::unordered_map<AgentUid, Real3>` | maps in the library: keys and values with offsets, sorted by key so that files stay identical in bytes; the soma only looks entries up, so the order does not matter on restore |
+| `NeuronSoma::daughters_coord_` | `std::unordered_map<AgentUid, Real3>` | a map in the library (#86): keys and values with offsets, sorted by key so that files stay identical in bytes; the soma only looks entries up, so the order does not matter on restore. Its key and value need nothing beyond the adapter's types above |
 | `Agent::box_idx_` | the agent's box in the process's grid | to be checked: every environment update sets it from the position, so it is probably transient, and it must never travel to another process |
 
 **An ODE network restores exactly.** BioDynaMo's current backup, as of the fork at `73d53c6` (21 November

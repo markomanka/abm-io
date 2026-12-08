@@ -64,7 +64,7 @@ Every agent or behaviour type has a **type description**:
 | Property | Meaning |
 | --- | --- |
 | Name | Unique within the type, including its base types |
-| Kind | Scalar, fixed-size array (such as a 3D position), variable-size array, string, nested record, or list of polymorphic records (such as behaviours) |
+| Kind | Scalar, fixed-size array (such as a 3D position), variable-size array, string, nested record, list of polymorphic records (such as behaviours), or map from integer keys to scalars or fixed-size arrays (such as a position per agent) |
 | Element type and count | For example `float64 × 3`: integers, floating point, booleans, characters, or agent identifiers for references to other agents |
 | Enumerators | For a member of enumeration type, stored as its underlying integer: the enumerators' names and values, in declaration order, from `abmio::EnumTraits`, which `abm-gen` writes from the header. Required, since the integers alone would not show a reordered or renamed enumeration |
 | Stored as | Optional narrower element type of the same category for visualization files, such as `float32` for a `float64` member; precision only, never units. Checkpoints and the exchange keep full precision (RATIONALE.md, entry 14) |
@@ -147,6 +147,7 @@ Checkpoints are HDF5 files, readable without abm-io by any HDF5 tool that has th
 /agents/<type>/uid     one entry per agent of that type
 /agents/<type>/<field> one dataset per field, column by column, chunked and compressed
 /agents/<type>/<field>/values, /offsets  a variable-size field: its elements, and where each row's begin
+/agents/<type>/<field>/keys, /values, /offsets  a map: its entries' keys and values, and where each row's begin
 /environment/<name>    continuum fields (for example substance concentrations): values, origin, spacing, unit
 /records/<type>/<field>  one dataset per field, with one row, for the types below
 /random                a table: one row per random stream (generator key and counter)
@@ -179,6 +180,23 @@ a file that fails is refused with the field named. In Python the arrays are
 `numpy.split(values, offsets[1:-1])`, and `pyarrow.ListArray.from_arrays(offsets, values)` wraps them without
 copying. The reasons for this layout rather than HDF5's variable-length type are in entry 13 of
 [RATIONALE.md](RATIONALE.md).
+
+### Maps
+
+A field holding a map, `std::map` or `std::unordered_map`, is a group named after the field holding three
+datasets: `keys`, every row's keys one after another; `values`, the value of each key in the same order, one
+row of the value's elements per entry (an `n × 3` dataset for a position); and `offsets`, laid out as a
+variable-size field's are, so that row *i* owns `keys[offsets[i] : offsets[i+1]]` and the same range of
+`values`. Within a row the entries are **sorted by key**, so that a map gives the same bytes whatever order a
+hash table keeps it in. Keys are integers or agent identifiers: not characters, whose order differs between
+platforms, nor booleans or floating-point numbers. Values are one element or a fixed number of them. The
+field's unit, if any, is that of its values.
+
+A reader checks the offsets as a variable-size field's, that `keys` and `values` have as many rows, and that
+each row's keys increase strictly, so that no entry is lost to a duplicate; a file that fails is refused with
+the field and the row named. Reading replaces what the map held, as reading a vector does. In Python,
+`numpy.split(keys, offsets[1:-1])` and the same for `values` give each row's entries. A simulator's own map
+type cannot yet be declared through `FieldTraits`; BioDynaMo's one map member is a `std::unordered_map`.
 
 ### Nested records and lists of behaviours
 

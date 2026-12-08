@@ -9,6 +9,15 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Added
 
+- Maps as members (#86): a `std::map` or `std::unordered_map` from integer keys or agent references to a
+  scalar or a fixed-size array is described as a field of kind `map`, with its keys' element type in the
+  schema, and stored in checkpoints as `keys`, `values` and `offsets`, each row's entries sorted by key so
+  that a hash table's order never reaches the file. The reader refuses keys that do not increase strictly,
+  and keys or values of another type than the model's, with the field named; the writer refuses two keys
+  that an adapter stores as the same value. Among BioDynaMo's members this
+  is `NeuronSoma::daughters_coord_`. The exchange sends only fixed-size fields as elements and skips maps, as
+  it skips vectors.
+
 - Experiment 5 of `docs/LATENCY.md`, run on 8 December 2026: VeloC 1.8 carried abm-io checkpoint files
   unchanged and every restore was exact, but it moves only the copy to persistent storage off the
   simulation's path, never flushes it to disk, and in its default build could not copy from `/dev/shm`.
