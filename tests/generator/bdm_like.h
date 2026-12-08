@@ -90,8 +90,10 @@ class GrowthDivision : public Behavior {
   BDM_BEHAVIOR_HEADER(GrowthDivision, Behavior, 2);
 
  private:
+  enum class Phase : uint8_t { kGrowing = 0, kDividing = 3 };
   double threshold_ = 40;
   double growth_rate_ = 300;
+  Phase phase_ = Phase::kGrowing;
 };
 
 }  // namespace bdm

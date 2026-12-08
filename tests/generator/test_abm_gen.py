@@ -131,5 +131,35 @@ class Errors(unittest.TestCase):
         self.assertIn("class templates are not supported", str(e.exception))
 
 
+class Enumerations(unittest.TestCase):
+    def test_one_specialisation_per_enumeration_and_none_for_omitted_members(self):
+        path = header("namespace bdm {\nenum class Mode { kA, kB };\nusing M = Mode;\n"
+                      "class X : public Agent {\n  BDM_AGENT_HEADER(X, Agent, 1);\n"
+                      "  Mode first_;\n  M second_;\n  enum class Hidden { kC } hidden_;\n};\n}\n")
+        gen = generator()
+        gen.parse(path)
+        gen.apply_side_file({"bdm::X": {"hidden": {"omit": True}}})
+        text = gen.render(["case.h"], ["case.h"])
+        self.assertEqual(text.count("struct EnumTraits<bdm::Mode>"), 1)
+        self.assertNotIn("Hidden", text)
+
+    def test_unnamed_and_undefined_enumerations_are_refused_unless_omitted(self):
+        for body, field_name, message in (
+                ("enum { kA } anonymous_;", "anonymous", "bdm::X::anonymous_: an unnamed enumeration"),
+                ("enum class Later : int;\n  Later later_;", "later",
+                 "bdm::X::later_: bdm::X::Later is declared but not defined")):
+            path = header("namespace bdm {\nclass X : public Agent {\n"
+                          f"  BDM_AGENT_HEADER(X, Agent, 1);\n  {body}\n}};\n}}\n")
+            gen = generator()
+            gen.parse(path)
+            with self.assertRaises(abm_gen.GeneratorError) as e:
+                gen.check()
+            self.assertIn(message, str(e.exception))
+            gen = generator()
+            gen.parse(path)
+            gen.apply_side_file({"bdm::X": {field_name: {"omit": True}}})
+            gen.check()
+
+
 if __name__ == "__main__":
     unittest.main()

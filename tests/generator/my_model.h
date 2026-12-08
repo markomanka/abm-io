@@ -7,11 +7,15 @@
 
 namespace model {
 
+enum Fate { kStem = -1, kProgenitor, kDifferentiated };
+using CellFate = Fate;
+
 class MyCell : public bdm::Cell {
   BDM_AGENT_HEADER(MyCell, Cell, 1);
 
  private:
   int cell_type_ = 0;
+  CellFate fate_ = kStem;
   std::vector<double> concentrations_;
   double cached_pressure_ = 0;  //!
 };
