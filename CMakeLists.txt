@@ -20,6 +20,7 @@ option(ABMIO_BUILD_GENERATOR_TESTS "Test abm-gen (needs Python 3 with the libcla
 option(ABMIO_RUST_CODEC "Build the Rust decoder and compare it with the C++ one (needs cargo); see rust/README.md" OFF)
 option(ABMIO_HDF5 "Build what needs HDF5: the LZ4 filter now, the checkpoint container next" ON)
 option(ABMIO_HIGHFIVE "Also build the HighFive side of the binding comparison (docs/RATIONALE.md entry 12)" OFF)
+option(ABMIO_VELOC_TRIAL "Build the VeloC trial, docs/LATENCY.md experiment 5 (needs MPI and VeloC)" OFF)
 set(ABMIO_SANITIZE "" CACHE STRING "Sanitizers, e.g. address,undefined or thread")
 
 # --- LZ4: pkg-config first, plain search as fallback
@@ -223,4 +224,9 @@ if(ABMIO_BUILD_FUZZERS)
     endif()
     target_link_libraries(${f} PRIVATE abmio abmio_flags)
   endforeach()
+endif()
+
+# Experiment 5 of docs/LATENCY.md: VeloC carrying a checkpoint file (bench/veloc/README.md)
+if(ABMIO_VELOC_TRIAL)
+  add_subdirectory(bench/veloc)
 endif()
