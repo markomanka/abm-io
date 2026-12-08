@@ -131,6 +131,42 @@ class Errors(unittest.TestCase):
         self.assertIn("class templates are not supported", str(e.exception))
 
 
+class Subtypes(unittest.TestCase):
+    CASE = ("namespace bdm {\n"
+            "class Timed : public Behavior {\n  BDM_BEHAVIOR_HEADER(Timed, Behavior, 1);\n"
+            " public:\n  virtual void Run() = 0;\n};\n"
+            "class Leaf : public Timed {\n  BDM_BEHAVIOR_HEADER(Leaf, Timed, 1);\n"
+            " public:\n  void Run() override {}\n};\n"
+            "class Other : public Behavior {\n  BDM_BEHAVIOR_HEADER(Other, Behavior, 1);\n};\n"
+            "}\n")
+
+    def render(self, text):
+        gen = generator()
+        gen.parse(header(text))
+        return gen.render(["case.h"], ["case.h"])
+
+    def test_concrete_behaviours_are_listed_under_each_base_they_derive_from(self):
+        text = self.render(self.CASE)
+        self.assertIn("#include <tuple>", text)
+        # Timed is abstract: listed under no base, its own list holds only Leaf.
+        self.assertIn("using Subtypes = std::tuple<\n      bdm::Leaf,\n      bdm::Other>;",
+                      section(text, "bdm::Behavior"))
+        self.assertIn("using Subtypes = std::tuple<\n      bdm::Leaf>;", section(text, "bdm::Timed"))
+        # A behaviour nothing derives from, and agents, have no Subtypes.
+        self.assertNotIn("Subtypes", section(text, "bdm::Leaf"))
+        self.assertNotIn("Subtypes", section(text, "bdm::Other"))
+
+    def test_the_simulators_behaviours_alone_and_none_without_behaviours(self):
+        rc, text = generate([BDM])
+        self.assertEqual(rc, 0)
+        self.assertIn("using Subtypes = std::tuple<\n      bdm::GrowthDivision>;",
+                      section(text, "bdm::Behavior"))
+        text = self.render("namespace bdm {\nclass X : public Agent {\n"
+                           "  BDM_AGENT_HEADER(X, Agent, 1);\n};\n}\n")
+        self.assertNotIn("Subtypes", text)
+        self.assertNotIn("#include <tuple>", text)
+
+
 class Enumerations(unittest.TestCase):
     def test_one_specialisation_per_enumeration_and_none_for_omitted_members(self):
         path = header("namespace bdm {\nenum class Mode { kA, kB };\nusing M = Mode;\n"

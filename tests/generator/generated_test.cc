@@ -3,7 +3,10 @@
 // descriptions are valid and drive the data visitors, private members included.
 #include <gtest/gtest.h>
 
+#include <memory>
 #include <string>
+#include <tuple>
+#include <type_traits>
 #include <vector>
 
 #include "abmio/visit.h"
@@ -88,6 +91,30 @@ TEST(Generated, VisitorsReachPrivateMembers) {
   Recorder r;
   VisitElements<model::MyCell>(r, c, Role::kExchange);
   EXPECT_EQ(r.sizes, ElementSizes<model::MyCell>(Role::kExchange));
+}
+
+TEST(Generated, TheBehaviourBaseListsEveryBehaviourFound) {
+  // BioDynaMo's and the model's, in the order abm-gen found them.
+  static_assert(std::is_same_v<TypeTraits<bdm::Behavior>::Subtypes,
+                               std::tuple<bdm::GrowthDivision, model::Pulse>>);
+  std::vector<std::unique_ptr<bdm::Behavior>> list;
+  list.push_back(std::make_unique<model::Pulse>());
+  list.push_back(std::make_unique<bdm::GrowthDivision>());
+  std::vector<TypeId> ids;
+  std::string why;
+  ASSERT_TRUE(ForEachElement(
+      list, [&ids](TypeId id, auto&) { ids.push_back(id); }, &why))
+      << why;
+  const std::vector<TypeId> expected = {TypeIdOf("model::Pulse"),
+                                        TypeIdOf("bdm::GrowthDivision")};
+  EXPECT_EQ(ids, expected);
+  std::vector<std::unique_ptr<bdm::Behavior>> back;
+  for (TypeId id : ids) {
+    ASSERT_TRUE(AppendElement(back, id, [](auto&) {}, &why)) << why;
+  }
+  ASSERT_EQ(back.size(), 2u);
+  EXPECT_NE(dynamic_cast<model::Pulse*>(back[0].get()), nullptr);
+  EXPECT_NE(dynamic_cast<bdm::GrowthDivision*>(back[1].get()), nullptr);
 }
 
 }  // namespace

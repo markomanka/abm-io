@@ -20,4 +20,12 @@ class MyCell : public bdm::Cell {
   double cached_pressure_ = 0;  //!
 };
 
+// A model's own behaviour, listed with BioDynaMo's in bdm::Behavior's Subtypes.
+class Pulse : public bdm::Behavior {
+  BDM_BEHAVIOR_HEADER(Pulse, Behavior, 1);
+
+ private:
+  double period_ = 1;
+};
+
 }  // namespace model
