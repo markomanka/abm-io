@@ -17,7 +17,11 @@
 // the record ("phase/clock/period"). A list of behaviours is a group named
 // after the field holding its type identifiers and offsets, like a vector's,
 // and one table per subtype listed by the base, named after it, holding that
-// subtype's objects in the order they appear in the lists. A field declared
+// subtype's objects in the order they appear in the lists. A map is a group
+// named after the field holding `keys`, `values` and `offsets`, the entries of
+// object i being keys[offsets[i], offsets[i + 1]) with their values, sorted by
+// key, so that the same map gives the same bytes whatever order a hash table
+// keeps it in. A field declared
 // StoredAs a narrower type is stored at full precision all the same:
 // checkpoints restore exactly (docs/RATIONALE.md, entry 14).
 //
@@ -25,6 +29,7 @@
 // being flushed to disk, so it never appears half-written; a store of
 // checkpoints with a manifest and a pointer is in abmio/store.h.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -55,8 +60,10 @@ struct ColumnBuffer {
   std::vector<char> bytes;  ///< fixed-size fields, element after element;
                             ///< variable-size arrays, every element in turn
   std::vector<std::string> strings;  ///< string fields
-  std::vector<uint64_t> lengths;     ///< variable-size arrays and lists, one
-                                     ///< per object
+  std::vector<uint64_t> lengths;     ///< variable-size arrays, lists and
+                                     ///< maps, one per object
+  std::vector<char> keys;  ///< maps: every entry's key in turn, its value's
+                           ///< elements being in `bytes`
   /// Lists of behaviours: per listed subtype, the block of its own table and
   /// how many of its objects the block holds.
   std::vector<std::vector<ColumnBuffer>> children;
@@ -198,6 +205,7 @@ inline void ClearBlock(std::vector<ColumnBuffer>* block) {
     c.bytes.clear();
     c.strings.clear();
     c.lengths.clear();
+    c.keys.clear();
     for (std::size_t k = 0; k < c.children.size(); ++k) {
       ClearBlock(&c.children[k]);
       c.child_rows[k] = 0;
@@ -214,6 +222,33 @@ constexpr bool IsVectorOfElements() {
     return kIsElement<typename M::value_type>;
   } else {
     return false;
+  }
+}
+
+/// Whether a member is a map (Kind::kMap).
+template <class M>
+constexpr bool IsMapMember() {
+  return !HasFieldTraits<M>::value && IsStdMap<M>::value;
+}
+
+/// Whether a container can make room ahead, as an unordered map can.
+template <class M, class = void>
+struct CanReserve : std::false_type {};
+template <class M>
+struct CanReserve<M, std::void_t<decltype(std::declval<M&>().reserve(0))>>
+    : std::true_type {};
+
+/// A map's key as it is stored, by which entries are ordered.
+template <class K>
+auto StoredKey(const K& key) {
+  if constexpr (IsFieldReference<K>::value) {
+    return static_cast<uint64_t>(FieldTraits<K>::Load(key));
+  } else if constexpr (HasFieldTraits<K>::value) {
+    K copy = key;
+    return static_cast<typename FieldTraits<K>::Element>(
+        FieldTraits<K>::At(copy, 0));
+  } else {
+    return key;
   }
 }
 
@@ -284,6 +319,30 @@ class BlockCollector {
         error_ = std::string(f.name) + ": " + why;
       }
       column.lengths.push_back(count);
+    } else if constexpr (IsMapMember<M>()) {
+      // Sorted by key, so that a hash table's order never reaches the file.
+      using Entry = const typename M::value_type*;
+      std::vector<Entry> entries;
+      entries.reserve(member.size());
+      for (const auto& entry : member) {
+        entries.push_back(&entry);
+      }
+      std::sort(entries.begin(), entries.end(), [](Entry a, Entry b) {
+        return StoredKey(a->first) < StoredKey(b->first);
+      });
+      ByteAppender keys{&column.keys};
+      ByteAppender values{&column.bytes};
+      PerElement<ByteAppender> key_elements(keys);
+      PerElement<ByteAppender> value_elements(values);
+      // Two keys stored as the same value are refused when the block is
+      // appended, by KeysIncrease.
+      for (std::size_t i = 0; i < entries.size(); ++i) {
+        typename M::key_type key = entries[i]->first;
+        typename M::mapped_type value = entries[i]->second;
+        key_elements(f, key);
+        value_elements(f, value);
+      }
+      column.lengths.push_back(entries.size());
     } else if constexpr (IsVectorOfElements<M>()) {
       ByteAppender append{&column.bytes};
       if constexpr (HasFieldTraits<M>::value) {
@@ -342,7 +401,9 @@ struct ByteTaker {
 class BlockScatter {
  public:
   explicit BlockScatter(const std::vector<ColumnBuffer>* columns)
-      : columns_(columns), at_(columns->size(), 0) {}
+      : columns_(columns),
+        at_(columns->size(), 0),
+        key_at_(columns->size(), 0) {}
   void NextObject() {
     if (started_) {
       ++row_;
@@ -417,6 +478,28 @@ class BlockScatter {
         return;
       }
       member = column.strings[row_];
+    } else if constexpr (IsMapMember<M>()) {
+      // The map's contents are replaced, as a vector's are. The reader has
+      // checked that keys increase, so that none is lost to a duplicate.
+      if (row_ >= column.lengths.size()) {
+        mismatched_ = true;
+        return;
+      }
+      const std::size_t size = static_cast<std::size_t>(column.lengths[row_]);
+      ByteTaker take_key{&column.keys, &key_at_[c], &mismatched_};
+      PerElement<ByteTaker> key_elements(take_key);
+      PerElement<ByteTaker> value_elements(take);
+      member.clear();
+      if constexpr (CanReserve<M>::value) {
+        member.reserve(size);
+      }
+      for (std::size_t i = 0; i < size && !mismatched_; ++i) {
+        typename M::key_type key{};
+        typename M::mapped_type value{};
+        key_elements(f, key);
+        value_elements(f, value);
+        member.emplace(std::move(key), std::move(value));
+      }
     } else if constexpr (IsVectorOfElements<M>()) {
       if (row_ >= column.lengths.size()) {
         mismatched_ = true;
@@ -472,6 +555,7 @@ class BlockScatter {
 
   const std::vector<ColumnBuffer>* columns_;
   std::vector<std::size_t> at_;
+  std::vector<std::size_t> key_at_;
   std::size_t row_ = 0;
   std::size_t next_ = 0;
   bool started_ = false;
@@ -480,6 +564,10 @@ class BlockScatter {
   std::map<std::pair<std::size_t, std::size_t>, std::unique_ptr<BlockScatter>>
       children_;
 };
+
+/// Whether the `n` keys of element type `key` at `p`, as a map stores them,
+/// increase strictly, so that no two are equal; true for fewer than two.
+bool KeysIncrease(ElementType key, const char* p, uint64_t n);
 
 /// What a table records about its type, beside the columns, so that a resume
 /// can refuse a model that changed: each type's version, base first, as

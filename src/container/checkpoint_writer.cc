@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+#include <algorithm>
 #include <cstdint>
+#include <cstring>
+#include <functional>
 #include <set>
 #include <vector>
 
@@ -39,6 +42,31 @@ Status CreateVector(hid_t parent, const std::string& name, ElementType element,
   return s;
 }
 
+// The group of a map: its keys, its values, a row of `count` elements per
+// entry, and offsets that start with 0, as a variable-size array's.
+Status CreateMap(hid_t parent, const FieldDescription& f,
+                 const h5::ColumnLayout& layout, h5::Column* keys,
+                 h5::Column* values, h5::Column* offsets, std::string* why) {
+  h5::Id group;
+  Status s = h5::Group(parent, f.name, true, &group, why);
+  if (s == Status::kOk) {
+    s = h5::Column::Create(group.get(), "keys", f.key, 1, layout, keys, why);
+  }
+  if (s == Status::kOk) {
+    s = h5::Column::Create(group.get(), "values", f.element, f.count, layout,
+                           values, why);
+  }
+  if (s == Status::kOk) {
+    s = h5::Column::Create(group.get(), "offsets", ElementType::kUInt64, 1,
+                           layout, offsets, why);
+  }
+  if (s == Status::kOk) {
+    const uint64_t zero = 0;
+    s = offsets->Append(&zero, 1, why);
+  }
+  return s;
+}
+
 // The group a column at `path` ("inner/x") goes into, created on the way,
 // and the column's own name.
 Status ParentOf(hid_t group, const std::string& path, h5::Id* holder,
@@ -58,6 +86,42 @@ Status ParentOf(hid_t group, const std::string& path, h5::Id* holder,
 }  // namespace
 
 namespace detail {
+
+namespace {
+
+template <class T>
+bool Increasing(const char* p, uint64_t n) {
+  std::vector<T> keys(n);
+  std::memcpy(keys.data(), p, n * sizeof(T));
+  return std::adjacent_find(keys.begin(), keys.end(),
+                            std::greater_equal<T>()) == keys.end();
+}
+
+}  // namespace
+
+bool KeysIncrease(ElementType key, const char* p, uint64_t n) {
+  if (n < 2) {
+    return true;
+  }
+  switch (key) {
+    case ElementType::kUInt8:
+      return Increasing<uint8_t>(p, n);
+    case ElementType::kInt8:
+      return Increasing<int8_t>(p, n);
+    case ElementType::kInt16:
+      return Increasing<int16_t>(p, n);
+    case ElementType::kUInt16:
+      return Increasing<uint16_t>(p, n);
+    case ElementType::kInt32:
+      return Increasing<int32_t>(p, n);
+    case ElementType::kUInt32:
+      return Increasing<uint32_t>(p, n);
+    case ElementType::kInt64:
+      return Increasing<int64_t>(p, n);
+    default:  // kUInt64 and kAgentId; Validate allows no other keys
+      return Increasing<uint64_t>(p, n);
+  }
+}
 
 std::string VersionsOf(const TableSpec& spec) {
   std::string s;
@@ -101,8 +165,10 @@ struct CheckpointWriter::Table {
   std::vector<FieldDescription> fields;
   // Used per field by its kind; the others stay empty. A variable-size array
   // keeps its elements in `columns` and its offsets in `offsets`, and
-  // `totals` holds its last offset so far.
+  // `totals` holds its last offset so far; a map keeps its values there too,
+  // and its keys in `keys`.
   std::vector<h5::Column> columns;
+  std::vector<h5::Column> keys;
   std::vector<h5::StringColumn> strings;
   std::vector<h5::Column> offsets;
   std::vector<uint64_t> totals;
@@ -200,7 +266,7 @@ Status CheckpointWriter::CreateTable(const std::string& path,
     // restore is exact (docs/RATIONALE.md, entry 14).
     if (f.kind != Kind::kScalar && f.kind != Kind::kArray &&
         f.kind != Kind::kVector && f.kind != Kind::kString &&
-        f.kind != Kind::kPolymorphicList) {
+        f.kind != Kind::kPolymorphicList && f.kind != Kind::kMap) {
       return Fail(Status::kBadSchema, why,
                   where + " is a " + ToString(f.kind) +
                       ", which checkpoints do not write");
@@ -234,6 +300,7 @@ Status CheckpointWriter::CreateTable(const std::string& path,
   layout.lz4 = impl_->options.lz4;
   const std::size_t n = t->fields.size();
   t->columns.resize(n);
+  t->keys.resize(n);
   t->strings.resize(n);
   t->offsets.resize(n);
   t->totals.assign(n, 0);
@@ -243,6 +310,9 @@ Status CheckpointWriter::CreateTable(const std::string& path,
     if (f.kind == Kind::kVector) {
       s = CreateVector(group.get(), f.name, f.element, "values", layout,
                        &t->columns[i], &t->offsets[i], why);
+    } else if (f.kind == Kind::kMap) {
+      s = CreateMap(group.get(), f, layout, &t->keys[i], &t->columns[i],
+                    &t->offsets[i], why);
     } else if (f.kind == Kind::kPolymorphicList) {
       // The list's type identifiers and offsets, and beside them one table
       // per listed subtype, named after it.
@@ -299,7 +369,8 @@ Status CheckpointWriter::AppendBlock(Table* table,
         return Fail(Status::kBadSchema, why, mismatch + ": " + f.name);
       }
       s = table->strings[i].Append(block[i].strings, why);
-    } else if (f.kind == Kind::kVector || f.kind == Kind::kPolymorphicList) {
+    } else if (f.kind == Kind::kVector || f.kind == Kind::kPolymorphicList ||
+               f.kind == Kind::kMap) {
       if (block[i].lengths.size() != rows) {
         return Fail(Status::kBadSchema, why, mismatch + ": " + f.name);
       }
@@ -316,14 +387,35 @@ Status CheckpointWriter::AppendBlock(Table* table,
         elements += length;
         ends[r] = total;
       }
-      const std::size_t size = f.kind == Kind::kPolymorphicList
-                                   ? sizeof(uint64_t)
-                                   : SizeOf(f.element);
+      // A map's values are a row of `count` elements per entry.
+      const std::size_t size =
+          f.kind == Kind::kPolymorphicList ? sizeof(uint64_t)
+          : f.kind == Kind::kMap           ? f.count * SizeOf(f.element)
+                                           : SizeOf(f.element);
       if (block[i].bytes.size() / size != elements ||
           block[i].bytes.size() % size != 0) {
         return Fail(Status::kBadSchema, why, mismatch + ": " + f.name);
       }
-      s = table->columns[i].Append(block[i].bytes.data(), elements, why);
+      if (f.kind == Kind::kMap) {
+        if (block[i].keys.size() != elements * SizeOf(f.key)) {
+          return Fail(Status::kBadSchema, why, mismatch + ": " + f.name);
+        }
+        // Sorted by the collector, so a key that does not increase is
+        // another key stored as the same value.
+        for (uint64_t r = 0, at = 0; r < rows; at += block[i].lengths[r++]) {
+          if (!detail::KeysIncrease(f.key,
+                                    block[i].keys.data() + at * SizeOf(f.key),
+                                    block[i].lengths[r])) {
+            return Fail(Status::kBadSchema, why,
+                        "cannot write " + table->path + ": " + f.name +
+                            " has two keys stored as the same value");
+          }
+        }
+        s = table->keys[i].Append(block[i].keys.data(), elements, why);
+      }
+      if (s == Status::kOk) {
+        s = table->columns[i].Append(block[i].bytes.data(), elements, why);
+      }
       if (s == Status::kOk) {
         s = table->offsets[i].Append(ends.data(), rows, why);
       }

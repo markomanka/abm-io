@@ -83,6 +83,8 @@ const char* ToString(Kind k) {
       return "record";
     case Kind::kPolymorphicList:
       return "polymorphic list";
+    case Kind::kMap:
+      return "map";
   }
   return "unknown";
 }
@@ -186,6 +188,22 @@ Status CheckField(const FieldDescription& f, const Schema& schema,
         return Fail(why, where + ": its record type is not in the schema");
       }
       break;
+    case Kind::kMap:
+      if (f.count == 0) {
+        return Fail(why, where + ": a map's values need at least one element");
+      }
+      if (f.element == ElementType::kAgentId) {
+        return Fail(why, where + ": a map's values cannot be references");
+      }
+      if (f.key != ElementType::kAgentId && !IsSignedInteger(f.key) &&
+          !IsUnsignedInteger(f.key)) {
+        return Fail(why,
+                    where + ": a map's keys are integers or agent identifiers");
+      }
+      break;
+  }
+  if (f.kind != Kind::kMap && f.key != ElementType::kNone) {
+    return Fail(why, where + ": only a map has keys");
   }
   if (!f.enumerators.empty()) {
     if (f.kind != Kind::kScalar ||
@@ -354,6 +372,10 @@ void Fields(const std::vector<FieldDescription>& fields, std::string* out) {
     Quote(ToString(f.stored), out);
     *out += ",\"record_type\":";
     Id(f.record_type, out);
+    if (f.kind == Kind::kMap) {
+      *out += ",\"key\":";
+      Quote(ToString(f.key), out);
+    }
     if (!f.enumerators.empty()) {
       *out += ",\"enumerators\":[";
       for (std::size_t e = 0; e < f.enumerators.size(); ++e) {

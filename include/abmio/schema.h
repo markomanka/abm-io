@@ -26,10 +26,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include "abmio/status.h"
@@ -125,13 +127,15 @@ std::size_t SizeOf(ElementType t);
 const char* ToString(ElementType t);
 
 enum class Kind : uint8_t {
-  kScalar,          // one element
-  kArray,           // a fixed number of elements, such as a 3D position
-  kVector,          // a variable number of elements
-  kString,          // characters
-  kRecord,          // a nested described type
-  kPolymorphicList  // a list of objects of described types sharing a base, such
-                    // as behaviours
+  kScalar,           // one element
+  kArray,            // a fixed number of elements, such as a 3D position
+  kVector,           // a variable number of elements
+  kString,           // characters
+  kRecord,           // a nested described type
+  kPolymorphicList,  // a list of objects of described types sharing a base,
+                     // such as behaviours
+  kMap  // a variable number of entries, each an integer key and a value of
+        // one or a fixed number of elements, such as a position per agent
 };
 
 const char* ToString(Kind k);
@@ -183,8 +187,10 @@ struct FieldDescription {
   std::string name;
   Kind kind = Kind::kScalar;
   ElementType element =
-      ElementType::kNone;  // kNone for records and polymorphic lists
-  uint32_t count = 1;      // elements of a scalar or array; 0 otherwise
+      ElementType::kNone;  // kNone for records and polymorphic lists; for a
+                           // map, its values' element type
+  uint32_t count = 1;      // elements of a scalar or array, or of each value of
+                           // a map; 0 otherwise
   ElementType stored = ElementType::kNone;  // kNone: as `element`
   TypeId record_type = kNoType;             // records and polymorphic lists
   Role roles = Role::kAll;
@@ -194,6 +200,9 @@ struct FieldDescription {
   // The value is stored as the underlying integer (`element`); the names are
   // recorded with it so that a resume can refuse a changed enumeration.
   std::vector<std::pair<std::string, int64_t>> enumerators;
+  // For a map: its keys' element type, an integer or an agent identifier. kNone
+  // for every other kind.
+  ElementType key = ElementType::kNone;
 };
 
 struct TypeDescription {
@@ -380,6 +389,77 @@ template <class E, class A>
 struct IsStdVector<std::vector<E, A>> : std::true_type {};
 
 template <class M>
+struct IsStdMap : std::false_type {};
+template <class K, class V, class C, class A>
+struct IsStdMap<std::map<K, V, C, A>> : std::true_type {};
+template <class K, class V, class H, class E, class A>
+struct IsStdMap<std::unordered_map<K, V, H, E, A>> : std::true_type {};
+
+// Whether K can be a map's key: an integer, not a character, whose order
+// differs between platforms, a boolean, of which a damaged byte could make two
+// keys equal, nor a floating-point number, which has no total order; or a
+// simulator's own scalar of such an element, or a reference to an agent.
+template <class E>
+constexpr bool kIsKeyElement =
+    std::is_integral_v<E> && !std::is_same_v<E, char> &&
+    !std::is_same_v<E, bool> && sizeof(E) <= 8;
+
+template <class K>
+constexpr bool IsMapKey() {
+  if constexpr (HasFieldTraits<K>::value) {
+    if constexpr (IsFieldReference<K>::value) {
+      return true;
+    } else {
+      return FieldTraits<K>::kKind == Kind::kScalar &&
+             kIsKeyElement<typename FieldTraits<K>::Element>;
+    }
+  } else {
+    return kIsKeyElement<K>;
+  }
+}
+
+// Whether V can be a map's value: one element or a fixed number of them.
+template <class V>
+constexpr bool IsMapValue() {
+  if constexpr (HasFieldTraits<V>::value) {
+    return !IsFieldReference<V>::value &&
+           (FieldTraits<V>::kKind == Kind::kScalar ||
+            FieldTraits<V>::kKind == Kind::kArray);
+  } else if constexpr (IsStdArray<V>::value) {
+    return kIsElement<typename V::value_type>;
+  } else if constexpr (std::is_array_v<V>) {
+    return std::rank_v<V> == 1 && kIsElement<std::remove_extent_t<V>>;
+  } else {
+    return kIsElement<V>;
+  }
+}
+
+template <class M>
+FieldDescription ShapeOf();
+
+template <class M>
+FieldDescription ShapeOfMap() {
+  using K = typename M::key_type;
+  using V = typename M::mapped_type;
+  static_assert(IsMapKey<K>(),
+                "abm-io stores a map whose keys are integers or agent "
+                "references (not characters, booleans, floating-point numbers "
+                "or enumerations)");
+  static_assert(IsMapValue<V>(),
+                "abm-io stores a map whose values are one element or a fixed "
+                "number of them (not enumerations, references, vectors, "
+                "strings or records)");
+  const FieldDescription key = ShapeOf<K>();
+  const FieldDescription value = ShapeOf<V>();
+  FieldDescription d;
+  d.kind = Kind::kMap;
+  d.key = key.element;
+  d.element = value.element;
+  d.count = value.count;
+  return d;
+}
+
+template <class M>
 FieldDescription ShapeOfContainer() {
   FieldDescription d;
   if constexpr (IsStdArray<M>::value && kIsElement<typename M::value_type>) {
@@ -397,13 +477,15 @@ FieldDescription ShapeOfContainer() {
     d.kind = Kind::kPolymorphicList;
     d.count = 0;
     d.record_type = IdOf<typename Unpointer<typename M::value_type>::type>();
+  } else if constexpr (IsStdMap<M>::value) {
+    d = ShapeOfMap<M>();
   } else {
     static_assert(
         sizeof(M) == 0,
         "abm-io cannot describe this member type: use an arithmetic type, a "
         "fixed array, std::array, std::vector, std::string, a described type, "
-        "or "
-        "a std::vector of pointers to a described type");
+        "a std::vector of pointers to a described type, or a std::map or "
+        "std::unordered_map");
   }
   return d;
 }

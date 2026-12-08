@@ -92,8 +92,10 @@ struct CheckpointReader::Table {
   std::string path;
   std::vector<FieldDescription> fields;
   // Used per field by its kind, as in the writer: a variable-size field keeps
-  // its elements in `columns` and its offsets in `offsets`.
+  // its elements in `columns` and its offsets in `offsets`, and a map its
+  // values in `columns` and its keys in `keys`.
   std::vector<h5::Column> columns;
+  std::vector<h5::Column> keys;
   std::vector<h5::StringColumn> strings;
   std::vector<h5::Column> offsets;
   uint64_t rows = 0;
@@ -258,7 +260,7 @@ Status CheckpointReader::OpenTable(const std::string& path,
   for (const FieldDescription& f : spec.columns) {
     if (f.kind != Kind::kScalar && f.kind != Kind::kArray &&
         f.kind != Kind::kVector && f.kind != Kind::kString &&
-        f.kind != Kind::kPolymorphicList) {
+        f.kind != Kind::kPolymorphicList && f.kind != Kind::kMap) {
       return Fail(Status::kBadSchema, why,
                   why_not + f.name + " is a " + ToString(f.kind) +
                       ", which checkpoints do not read");
@@ -356,6 +358,7 @@ Status CheckpointReader::OpenTable(const std::string& path,
 
   const std::size_t n = t->fields.size();
   t->columns.resize(n);
+  t->keys.resize(n);
   t->strings.resize(n);
   t->offsets.resize(n);
   t->children.resize(n);
@@ -371,7 +374,57 @@ Status CheckpointReader::OpenTable(const std::string& path,
                   field + " is in the model but not in the file");
     }
     uint64_t rows = 0;
-    if (f.kind == Kind::kVector || f.kind == Kind::kPolymorphicList) {
+    if (f.kind == Kind::kMap) {
+      if (member != h5::Member::kGroup) {
+        return Fail(Status::kBadSchema, why,
+                    field + " is a map in the model but not in the file");
+      }
+      h5::Id map;
+      s = h5::Group(group.get(), f.name, false, &map, why);
+      if (s == Status::kOk) {
+        s = OnlyMembers(map.get(), f.name, {"keys", "values", "offsets"},
+                        why_not, why);
+        if (s != Status::kOk) {
+          return s;
+        }
+        s = h5::Column::Open(map.get(), "keys", &t->keys[i], why);
+      }
+      if (s == Status::kOk) {
+        s = h5::Column::Open(map.get(), "values", &t->columns[i], why);
+      }
+      if (s == Status::kOk) {
+        s = h5::Column::Open(map.get(), "offsets", &t->offsets[i], why);
+      }
+      if (s != Status::kOk) {
+        return Fail(Status::kCorrupt, why, field + ": " + *why);
+      }
+      const h5::Column& keys = t->keys[i];
+      const h5::Column& values = t->columns[i];
+      if (keys.element() != f.key || keys.count() != 1) {
+        return Fail(
+            Status::kBadSchema, why,
+            field + " has keys of " + Shape(keys.element(), keys.count()) +
+                " in the file and " + ToString(f.key) + " in the model");
+      }
+      if (values.element() != f.element || values.count() != f.count) {
+        return Fail(Status::kBadSchema, why,
+                    field + " has values of " +
+                        Shape(values.element(), values.count()) +
+                        " in the file and " + Shape(f.element, f.count) +
+                        " in the model");
+      }
+      if (keys.rows() != values.rows()) {
+        return Fail(Status::kCorrupt, why,
+                    field + " has " + std::to_string(keys.rows()) +
+                        " keys and " + std::to_string(values.rows()) +
+                        " values");
+      }
+      s = CheckEnds(values, t->offsets[i], field, why);
+      if (s != Status::kOk) {
+        return s;
+      }
+      rows = t->offsets[i].rows() - 1;
+    } else if (f.kind == Kind::kVector || f.kind == Kind::kPolymorphicList) {
       const bool list = f.kind == Kind::kPolymorphicList;
       const char* values_name = list ? "types" : "values";
       if (member != h5::Member::kGroup) {
@@ -479,11 +532,14 @@ Status CheckpointReader::ReadBlock(Table* table, uint64_t first, uint64_t rows,
     column.bytes.clear();
     column.strings.clear();
     column.lengths.clear();
+    column.keys.clear();
     Status s = Status::kOk;
     if (f.kind == Kind::kString) {
       s = table->strings[i].Read(first, rows, &column.strings, why);
-    } else if (f.kind == Kind::kVector || f.kind == Kind::kPolymorphicList) {
+    } else if (f.kind == Kind::kVector || f.kind == Kind::kPolymorphicList ||
+               f.kind == Kind::kMap) {
       const bool list = f.kind == Kind::kPolymorphicList;
+      const bool map = f.kind == Kind::kMap;
       std::vector<uint64_t> ends(rows + 1);
       s = table->offsets[i].Read(first, rows + 1, ends.data(), why);
       if (s != Status::kOk) {
@@ -501,9 +557,26 @@ Status CheckpointReader::ReadBlock(Table* table, uint64_t first, uint64_t rows,
         column.lengths.push_back(ends[r + 1] - ends[r]);
       }
       const uint64_t elements = ends[rows] - ends[0];
-      const std::size_t size = list ? sizeof(uint64_t) : SizeOf(f.element);
+      const std::size_t size = list  ? sizeof(uint64_t)
+                               : map ? f.count * SizeOf(f.element)
+                                     : SizeOf(f.element);
       column.bytes.resize(elements * size);
       s = table->columns[i].Read(ends[0], elements, column.bytes.data(), why);
+      if (s == Status::kOk && map) {
+        column.keys.resize(elements * SizeOf(f.key));
+        s = table->keys[i].Read(ends[0], elements, column.keys.data(), why);
+        const std::size_t key_size = SizeOf(f.key);
+        for (uint64_t r = 0; s == Status::kOk && r < rows; ++r) {
+          if (!detail::KeysIncrease(
+                  f.key, column.keys.data() + (ends[r] - ends[0]) * key_size,
+                  column.lengths[r])) {
+            return Fail(Status::kCorrupt, why,
+                        "cannot read " + table->path + ": field " + f.name +
+                            " has keys that do not increase, at row " +
+                            std::to_string(first + r));
+          }
+        }
+      }
       if (s != Status::kOk || !list) {
         if (s != Status::kOk) {
           return s;
