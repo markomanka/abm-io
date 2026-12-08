@@ -66,6 +66,7 @@ Every agent or behaviour type has a **type description**:
 | Name | Unique within the type, including its base types |
 | Kind | Scalar, fixed-size array (such as a 3D position), variable-size array, string, nested record, or list of polymorphic records (such as behaviours) |
 | Element type and count | For example `float64 × 3`: integers, floating point, booleans, characters, or agent identifiers for references to other agents |
+| Enumerators | For a member of enumeration type, stored as its underlying integer: the enumerators' names and values, in declaration order, from `abmio::EnumTraits`, which `abm-gen` writes from the header. Required, since the integers alone would not show a reordered or renamed enumeration |
 | Stored as | Optional narrower element type of the same category for visualization files, such as `float32` for a `float64` member; precision only, never units. Checkpoints and the exchange keep full precision (RATIONALE.md, entry 14) |
 | Unit | Optional, for example `um` or `min`; carried into files unchanged, never converted, checked for consistency when loading, and used for MultiCellDS mapping |
 | Roles | Any combination of *checkpoint*, *exchange* and *export*; a field without roles is never stored or sent |
@@ -160,7 +161,11 @@ not know. Each table's group carries three attributes beside its columns: `abmio
 `abmio_versions`, the version of every type in its chain, base first (`bdm::Agent=1;bdm::Cell=3`); and
 `abmio_units`, the unit of each checkpoint field that has one (`position=um;diameter=um`). The strict resume
 compares them with the running model, so the same columns under another version of a type, or a length now
-meant in other units, stop a resume with the difference named.
+meant in other units, stop a resume with the difference named. A table with enumerations carries a fourth,
+`abmio_enumerators` (`mode=kConstant:0,kPulsed:1;method=kEuler:0,kRungeKutta:1`), compared the same way, so
+a reordered or renamed enumeration stops a resume too; a value that is not an enumerator is refused on
+reading, field named. A table without enumerations has no such attribute, as files written by 0.3 have none;
+the format version is unchanged, since no model a 0.3 reader can describe has an enumeration.
 
 ### Variable-size fields
 

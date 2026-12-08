@@ -86,6 +86,9 @@ Status WriteAttribute(hid_t object, const char* name, const std::string& value,
                       std::string* why);
 Status ReadAttribute(hid_t object, const char* name, std::string* value,
                      std::string* why);
+/// Whether the object may hold the attribute: true when HDF5 cannot tell, so
+/// that ReadAttribute reports the error.
+bool HasAttribute(hid_t object, const char* name);
 
 /// Rows of `count` elements of one type.
 class Column {

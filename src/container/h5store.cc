@@ -228,6 +228,10 @@ Status WriteAttribute(hid_t object, const char* name, const std::string& value,
   return Status::kOk;
 }
 
+bool HasAttribute(hid_t object, const char* name) {
+  return H5Aexists(object, name) != 0;
+}
+
 Status ReadAttribute(hid_t object, const char* name, std::string* value,
                      std::string* why) {
   if (H5Aexists(object, name) <= 0) {

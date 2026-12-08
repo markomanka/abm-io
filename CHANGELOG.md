@@ -9,6 +9,12 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Added
 
+- Enumerations as members: stored as their underlying integer, with their enumerators' names and values
+  from `abmio::EnumTraits` (required; `abm-gen` is to write it from the header) recorded in the schema and,
+  per table, in the attribute `abmio_enumerators`. A resume with a reordered or renamed enumeration is
+  refused with the difference named, and a value that is not an enumerator is refused on reading. Files
+  without enumerations, including those of 0.3, are read as before.
+
 - `docs/LATENCY.md`, a design note on what a simulation step waits for and what threading may change
   without touching the biology, with five experiments and what each decides; and `bench/straggler_bench.cc`,
   the harness of the first, which measures how much a step loses to its slowest worker, with or without a

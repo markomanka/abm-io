@@ -78,6 +78,21 @@ std::string UnitsOf(const TableSpec& spec) {
   return s;
 }
 
+std::string EnumeratorsOf(const TableSpec& spec) {
+  std::string s;
+  for (const FieldDescription& f : spec.columns) {
+    if (f.enumerators.empty()) {
+      continue;
+    }
+    s += (s.empty() ? "" : ";") + f.name + "=";
+    for (std::size_t i = 0; i < f.enumerators.size(); ++i) {
+      s += (i == 0 ? "" : ",") + f.enumerators[i].first + ":" +
+           std::to_string(f.enumerators[i].second);
+    }
+  }
+  return s;
+}
+
 }  // namespace detail
 
 struct CheckpointWriter::Table {
@@ -206,6 +221,10 @@ Status CheckpointWriter::CreateTable(const std::string& path,
   if (s == Status::kOk) {
     s = h5::WriteAttribute(group.get(), "abmio_units", detail::UnitsOf(spec),
                            why);
+  }
+  const std::string enumerators = detail::EnumeratorsOf(spec);
+  if (s == Status::kOk && !enumerators.empty()) {
+    s = h5::WriteAttribute(group.get(), "abmio_enumerators", enumerators, why);
   }
   if (s != Status::kOk) {
     return s;
