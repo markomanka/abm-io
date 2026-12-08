@@ -52,9 +52,29 @@ TEST(Generated, SimulatorTypesAreDescribed) {
   EXPECT_EQ(cell.fields[0].unit, "um");
   EXPECT_EQ(cell.fields[3].element, ElementType::kAgentId);
   const TypeDescription mycell = Describe<model::MyCell>();
-  ASSERT_EQ(mycell.fields.size(), 2u);
-  EXPECT_EQ(mycell.fields[1].kind, Kind::kVector);
-  EXPECT_EQ(mycell.fields[1].roles, Role::kCheckpoint | Role::kExport);
+  ASSERT_EQ(mycell.fields.size(), 3u);
+  EXPECT_EQ(mycell.fields[2].kind, Kind::kVector);
+  EXPECT_EQ(mycell.fields[2].roles, Role::kCheckpoint | Role::kExport);
+}
+
+TEST(Generated, EnumerationsCarryTheirEnumeratorsFromTheHeader) {
+  // A private enumeration nested in a class, with a narrow underlying type.
+  const TypeDescription growth = Describe<bdm::GrowthDivision>();
+  const FieldDescription& phase = growth.fields[2];
+  EXPECT_EQ(phase.name, "phase");
+  EXPECT_EQ(phase.kind, Kind::kScalar);
+  EXPECT_EQ(phase.element, ElementType::kUInt8);
+  const std::vector<std::pair<std::string, int64_t>> phases = {
+      {"kGrowing", 0}, {"kDividing", 3}};
+  EXPECT_EQ(phase.enumerators, phases);
+  // An enumeration at namespace scope, reached through an alias, with a
+  // negative enumerator and implicit values.
+  const TypeDescription mycell = Describe<model::MyCell>();
+  const FieldDescription& fate = mycell.fields[1];
+  EXPECT_EQ(fate.name, "fate");
+  const std::vector<std::pair<std::string, int64_t>> fates = {
+      {"kStem", -1}, {"kProgenitor", 0}, {"kDifferentiated", 1}};
+  EXPECT_EQ(fate.enumerators, fates);
 }
 
 TEST(Generated, VisitorsReachPrivateMembers) {
@@ -62,8 +82,8 @@ TEST(Generated, VisitorsReachPrivateMembers) {
   Names n;
   VisitFields<model::MyCell>(n, c, Role::kExchange);
   const std::vector<std::string> expected = {
-      "uid",      "box_idx", "behaviors", "position",
-      "diameter", "volume",  "mother",    "cell_type"};
+      "uid",    "box_idx", "behaviors", "position", "diameter",
+      "volume", "mother",  "cell_type", "fate"};
   EXPECT_EQ(n.names, expected);  // concentrations has no exchange role
   Recorder r;
   VisitElements<model::MyCell>(r, c, Role::kExchange);

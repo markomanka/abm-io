@@ -7,6 +7,29 @@
 
 namespace abmio {
 
+#ifndef ABMIO_ENUM_TRAITS_bdm_GrowthDivision_Phase
+#define ABMIO_ENUM_TRAITS_bdm_GrowthDivision_Phase
+template <>
+struct EnumTraits<bdm::GrowthDivision::Phase> {
+  static constexpr std::array<Enumerator, 2> kEnumerators = {{
+      {"kGrowing", 0},
+      {"kDividing", 3},
+  }};
+};
+#endif
+
+#ifndef ABMIO_ENUM_TRAITS_model_Fate
+#define ABMIO_ENUM_TRAITS_model_Fate
+template <>
+struct EnumTraits<model::Fate> {
+  static constexpr std::array<Enumerator, 3> kEnumerators = {{
+      {"kStem", -1},
+      {"kProgenitor", 0},
+      {"kDifferentiated", 1},
+  }};
+};
+#endif
+
 template <>
 struct TypeTraits<bdm::Agent> {
   static constexpr const char* kName = "bdm::Agent";
@@ -54,6 +77,7 @@ struct TypeTraits<bdm::GrowthDivision> {
   static void Visit(V& v) {
     v(Field("threshold"), &bdm::GrowthDivision::threshold_);
     v(Field("growth_rate"), &bdm::GrowthDivision::growth_rate_);
+    v(Field("phase"), &bdm::GrowthDivision::phase_);
   }
 };
 
@@ -65,6 +89,7 @@ struct TypeTraits<model::MyCell> {
   template <class V>
   static void Visit(V& v) {
     v(Field("cell_type"), &model::MyCell::cell_type_);
+    v(Field("fate"), &model::MyCell::fate_);
     v(Field("concentrations").Unit("uM").Roles(Role::kCheckpoint | Role::kExport), &model::MyCell::concentrations_);
   }
 };

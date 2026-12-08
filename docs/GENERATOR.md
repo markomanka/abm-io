@@ -25,7 +25,25 @@ struct abmio::TypeTraits<bdm::Cell> {
 };
 ```
 
-all in one header per model, which the model's build includes.
+and, before them, one `abmio::EnumTraits` for each enumeration a described member has, with its
+enumerators' names and values as the header defines them:
+
+```cpp
+#ifndef ABMIO_ENUM_TRAITS_bdm_InteractionMode
+#define ABMIO_ENUM_TRAITS_bdm_InteractionMode
+template <>
+struct abmio::EnumTraits<bdm::InteractionMode> {
+  static constexpr std::array<Enumerator, 3> kEnumerators = {{
+      {"kAdditive", 0},
+      {"kExponential", 1},
+      {"kLogistic", 2},
+  }};
+};
+#endif
+```
+
+all in one header per model, which the model's build includes. The guard lets a model's generated header
+and BioDynaMo's describe the same enumeration in one translation unit.
 
 ## How it finds the types
 
@@ -51,6 +69,10 @@ The macro names are configuration: another simulator names its own.
   parser does not always attach trailing comments to declarations, so `abm-gen` reads the marker from the
   source line.
 - **Roles** default to all three (*checkpoint*, *exchange*, *export*). A side file can narrow them per field.
+- A member whose type is an **enumeration**, directly or through an alias, is stored as its underlying
+  integer; its enumerators are recorded with the field and checked on resume (INTEGRATION.md). A member of an
+  unnamed enumeration, or of one only declared in what was parsed, is refused with its name unless the side
+  file omits it; an omitted member's enumeration gets no `EnumTraits`.
 
 ## Types: the customisation point
 
@@ -137,7 +159,7 @@ above. Seven do not, and an eighth needs a check; how each is handled was decide
 | Member | What it is | Handled by |
 | --- | --- | --- |
 | `GeneRegulation::first_derivatives_`, `RegulatoryNetwork::rhs_`, `jacob_`, `out_` | the model's equations, as `std::function` | omitted (side file); the behaviour is to store a name per function, and the model registers its functions by name before restoring |
-| `Secretion::mode_`, `RegulatoryNetwork::method_` | enumerations | stored as the underlying integer, with the enumerator names that `abm-gen` reads from the header, so that a reordered enumeration is caught on resume. The library side is in place (`abmio::EnumTraits`, checked on resume); `abm-gen` does not write `EnumTraits` yet |
+| `Secretion::mode_`, `RegulatoryNetwork::method_` | enumerations | stored as the underlying integer, with the enumerator names that `abm-gen` reads from the header, so that a reordered enumeration is caught on resume. `abm-gen` writes `abmio::EnumTraits` for `bdm::InteractionMode` and `bdm::ODE_solver` |
 | `Chemotaxis::dgrid_`, `Secretion::dgrid_` | a pointer to a diffusion grid | stored as the grid's substance identifier, with a table of identifiers and substance names once per checkpoint; the adapter looks the grid up on restore |
 | `RegulatoryNetwork::current_species_`, `previous_species_` | Boost uBLAS vectors | the adapter's `FieldTraits`, as variable-size arrays; see below |
 | `NeuronSoma::daughters_coord_` | `std::unordered_map<AgentUid, Real3>` | maps in the library: keys and values with offsets, sorted by key so that files stay identical in bytes; the soma only looks entries up, so the order does not matter on restore |
@@ -157,7 +179,7 @@ CMake regenerates the header when the model's headers or the side file change. F
 ## Testing
 
 - **In abm-io's CI:** `tests/generator` holds a miniature BioDynaMo (its macros, its own types, classes with
-  private, static and transient members, and a model in a header of its own) with the expected output. The
+  private, static and transient members, enumerations, and a model in a header of its own) with the expected output. The
   Python tests compare the output and check every error; a C++ test compiles the generated header and checks
   that it describes a valid schema and drives the data visitors. `-DABMIO_BUILD_GENERATOR_TESTS=ON` builds
   them; the CI job "Generator (abm-gen)" runs them.

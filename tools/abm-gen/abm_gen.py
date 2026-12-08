@@ -11,7 +11,9 @@ Agent and behaviour classes are those whose body contains the agent or
 behaviour macro (by default BioDynaMo's BDM_AGENT_HEADER and
 BDM_BEHAVIOR_HEADER); unmarked base classes are described as roots. Data
 members are visited in declaration order and named without a trailing
-underscore; members marked transient with //! are left out.
+underscore; members marked transient with //! are left out. For each
+enumeration a described member has, abmio::EnumTraits is written from the
+enumeration's definition.
 """
 import argparse
 import json
@@ -36,6 +38,8 @@ class Member:
     member: str  # the C++ member name
     unit: str = ""
     roles: list = None  # None: all roles
+    enum: str = ""      # the qualified name of its enumeration, if it is one
+    problem: str = ""   # why it cannot be described, unless the side file omits it
 
 
 @dataclass
@@ -138,6 +142,7 @@ class Generator:
         self.order = []     # qualified names, in discovery order
         self.lines = {}     # file -> source lines
         self.marks = {}     # class USR -> macro arguments
+        self.enums = {}     # qualified enumeration name -> [(enumerator, value)]
 
     def _source_line(self, filename, line):
         if filename not in self.lines:
@@ -148,6 +153,28 @@ class Generator:
     def _field_name(self, member):
         s = self.strip_suffix
         return member[: -len(s)] if s and member.endswith(s) and len(member) > len(s) else member
+
+    def _enumeration(self, member, owner):
+        """The member's enumeration, after aliases: (qualified name, problem), or ("", "")."""
+        canonical = member.type.get_canonical()
+        if canonical.kind != ci.TypeKind.ENUM:
+            return "", ""
+        decl = canonical.get_declaration()
+        where = f"{owner}::{member.spelling}"
+        if decl.is_anonymous() or not decl.spelling:
+            return "", f"{where}: an unnamed enumeration cannot be described; name it or omit it"
+        name = qualified_name(decl)
+        if name in self.enums:
+            return name, ""
+        if not decl.is_definition():
+            return "", f"{where}: {name} is declared but not defined in what was parsed"
+        enumerators = [(c.spelling, c.enum_value) for c in decl.get_children()
+                       if kind(c) == ci.CursorKind.ENUM_CONSTANT_DECL]
+        for e, v in enumerators:
+            if not -2**63 <= v < 2**63:
+                return "", f"{where}: {name}::{e} = {v} does not fit in 64 signed bits"
+        self.enums[name] = enumerators
+        return name, ""
 
     def parse(self, header):
         index = ci.Index.create()
@@ -220,7 +247,9 @@ class Generator:
             line = self._source_line(filename, c.location.line)
             if "//!" in line[c.location.column - 1:]:
                 continue  # transient: never stored or sent
-            t.members.append(Member(self._field_name(c.spelling), c.spelling))
+            enum, problem = self._enumeration(c, name)
+            t.members.append(Member(self._field_name(c.spelling), c.spelling,
+                                    enum=enum, problem=problem))
         self.types[name] = t
         self.order.append(name)
 
@@ -256,6 +285,12 @@ class Generator:
                                              f"roles {bad}; use {sorted(ROLES)}")
                     m.roles = roles
 
+    def check(self):
+        """Refuses members that cannot be described and were not omitted."""
+        problems = [m.problem for t in self.types.values() for m in t.members if m.problem]
+        if problems:
+            raise GeneratorError("\n".join(problems))
+
     def ordered(self):
         """Base types before the types derived from them, otherwise in discovery order."""
         done, out = set(), []
@@ -278,7 +313,19 @@ class Generator:
                  "#pragma once"]
         lines += [f'#include "{h}"' for h in includes]
         lines += ['#include "abmio/schema.h"', "", "namespace abmio {"]
-        for t in self.ordered():
+        types = self.ordered()
+        used = list(dict.fromkeys(m.enum for t in types for m in t.members if m.enum))
+        for e in used:
+            # Guarded: a model's generated header and its simulator's may both
+            # describe the same enumeration.
+            guard = "ABMIO_ENUM_TRAITS_" + e.replace("::", "_")
+            lines += ["", f"#ifndef {guard}", f"#define {guard}", "template <>",
+                      f"struct EnumTraits<{e}> {{",
+                      f"  static constexpr std::array<Enumerator, {len(self.enums[e])}> "
+                      "kEnumerators = {{"]
+            lines += [f'      {{"{n}", {v}}},' for n, v in self.enums[e]]
+            lines += ["  }};", "};", "#endif"]
+        for t in types:
             lines += ["", "template <>", f"struct TypeTraits<{t.name}> {{",
                       f'  static constexpr const char* kName = "{t.name}";',
                       f"  static constexpr uint32_t kVersion = {t.version};",
@@ -331,6 +378,7 @@ def main(argv=None):
             import yaml
             with open(a.side) as f:
                 gen.apply_side_file(yaml.safe_load(f))
+        gen.check()
     except GeneratorError as e:
         print(f"abm-gen: {e}", file=sys.stderr)
         return 1

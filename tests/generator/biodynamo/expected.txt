@@ -14,6 +14,30 @@
 
 namespace abmio {
 
+#ifndef ABMIO_ENUM_TRAITS_bdm_ODE_solver
+#define ABMIO_ENUM_TRAITS_bdm_ODE_solver
+template <>
+struct EnumTraits<bdm::ODE_solver> {
+  static constexpr std::array<Enumerator, 3> kEnumerators = {{
+      {"Euler", 0},
+      {"Rosenbrock", 1},
+      {"RungeKutta", 2},
+  }};
+};
+#endif
+
+#ifndef ABMIO_ENUM_TRAITS_bdm_InteractionMode
+#define ABMIO_ENUM_TRAITS_bdm_InteractionMode
+template <>
+struct EnumTraits<bdm::InteractionMode> {
+  static constexpr std::array<Enumerator, 3> kEnumerators = {{
+      {"kAdditive", 0},
+      {"kExponential", 1},
+      {"kLogistic", 2},
+  }};
+};
+#endif
+
 template <>
 struct TypeTraits<bdm::Agent> {
   static constexpr const char* kName = "bdm::Agent";
