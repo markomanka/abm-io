@@ -226,6 +226,51 @@ nanoseconds against milliseconds. So the evidence supports the decision, and the
 are the one fact the rule did not foresee; they are left for the decision to weigh rather than folded
 into the rule after the event.
 
+## VeloC as the carrier of a checkpoint file
+
+Experiment 5 of [LATENCY.md](LATENCY.md), run on 8 December 2026 with VeloC 1.8 (commit `977eb74`) and the
+harness in `bench/veloc/`. Two ranks each wrote one abm-io checkpoint file of 3,000,000 agents every ten
+steps, either through abm-io's store or through VeloC's file-based interface, which takes the file on
+node-local storage (here `/dev/shm`) and copies it to persistent storage. One run, on a shared GitHub
+runner (`ubuntu-24.04`): indicative, not a measurement on a dedicated machine. A step took 0.060 s.
+
+| Way of checkpointing | Simulation waits per checkpoint | Of which writing the file | Left to the background |
+| --- | --- | --- | --- |
+| abm-io's store, on the runner's disk, with `fsync` | 0.51–1.09 s | the same | nothing |
+| VeloC, synchronous | 0.41–0.46 s | 0.33–0.38 s, to `/dev/shm` | nothing |
+| VeloC, active backend or in-process thread | 0.33–0.39 s | the same | about 0.08 s, the copy |
+
+- **The file travels unchanged.** VeloC's copies were the files abm-io wrote, byte for byte, and every run,
+  straight or resumed from the persistent copies after the node-local ones were deleted, ended in the
+  state of the run without checkpoints. abm-io's format needs nothing to be carried by VeloC.
+- **What VeloC moves to the background is the copy, a fifth of the wait.** The rest is producing the file,
+  which the application must finish before `VELOC_Checkpoint_end`. Hiding that needs the state copied at
+  the step boundary and the file produced by another thread: experiment 3, not something the file-based
+  interface offers.
+- **The copy is not durable.** VeloC 1.8 never calls `fsync`; 0.08 s for files of this size is a copy into
+  the operating system's cache. Much of the difference from abm-io's store is that `fsync`, which the run
+  did not time separately. During a background copy the slowest step rose from 0.061 s to about 0.097 s.
+- **A flushed checkpoint counts once a link to it exists**, made after the copy, so a copy cut short leaves
+  the previous checkpoint in force. On a two-CPU virtual machine (kernel 6.18), a run stopped with the
+  in-process thread's last copy unfinished resumed from the checkpoint before it and ended in the reference
+  state. On the runner the copy finished before the backend was killed, so this was not observed there.
+  The copy's destination is opened without `O_TRUNC`, so a shorter file written over an older one of the
+  same name would keep the older one's tail.
+- **The default build cannot copy from `/dev/shm` to another file system.** VeloC's default transfer
+  method (`POSIX_IO=direct`) uses `copy_file_range`, which failed with `EXDEV` ("Invalid cross-device
+  link") on the virtual machine and on the runner alike; every flush failed. The harness builds with
+  `POSIX_IO=rw`.
+- **In the asynchronous modes a failed copy is reported only by `VELOC_Checkpoint_wait`**:
+  `VELOC_Checkpoint_end` succeeded, and on the virtual machine a later restart found no checkpoint and
+  started from step 0. A caller must check the wait.
+- **A killed backend blocks the next one** on the virtual machine: its socket and ready file stay in
+  `/dev/shm`, and the next run's client is refused until they are removed.
+- **Cost of adoption:** MPI is required, and VeloC with its six components is built from source (about
+  40 s on the virtual machine).
+
+So VeloC can carry abm-io's files for a user who already runs it, and restores them exactly; it does not
+provide the write-behind that experiment 3 is about, nor the durability that RATIONALE.md entry 10 requires.
+
 ## References
 
 1. Ntiniakou T, Osborne J, Zhao J, et al. *Open Benchmarking for Cell-Based Multiscale Models: Lessons from a

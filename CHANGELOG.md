@@ -9,6 +9,12 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Added
 
+- Experiment 5 of `docs/LATENCY.md`, run on 8 December 2026: VeloC 1.8 carried abm-io checkpoint files
+  unchanged and every restore was exact, but it moves only the copy to persistent storage off the
+  simulation's path, never flushes it to disk, and in its default build could not copy from `/dev/shm`.
+  Write-behind stays ours, in experiment 3. Results in `docs/FINDINGS.md`; the harness in `bench/veloc/`,
+  built only with `-DABMIO_VELOC_TRIAL=ON`.
+
 - Enumerations as members: stored as their underlying integer, with their enumerators' names and values
   from `abmio::EnumTraits` (required; `abm-gen` is to write it from the header) recorded in the schema and,
   per table, in the attribute `abmio_enumerators`. A resume with a reordered or renamed enumeration is

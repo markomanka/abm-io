@@ -80,6 +80,12 @@ sums taken in a fixed order. The test is experiment 2.
    in the background, one file per process, and is packaged in Spack and E4S [6, 7]; SCR caches checkpoints
    on compute nodes and uses components from VeloC [8]. Before experiment 3 builds anything, one of them is
    tried with an abm-io checkpoint file as its payload. It decides whether write-behind is ours to write.
+   Status: run on 8 December 2026 with VeloC 1.8 (`bench/veloc/`; results in FINDINGS.md, *VeloC as the
+   carrier of a checkpoint file*). VeloC carried abm-io's files unchanged and every restore was exact, but
+   what it moves to the background is the copy to persistent storage, about a fifth of the wait; producing
+   the file, the larger part, stays on the simulation's path, and the copy is never flushed to disk.
+   Decided: write-behind is ours to write, in experiment 3; VeloC remains usable alongside abm-io by
+   whoever already runs it.
 
 ## References
 
