@@ -68,6 +68,20 @@ sudo apt-get install cmake ninja-build pkg-config liblz4-dev libhdf5-dev libgtes
 brew install cmake ninja lz4 hdf5 googletest pkgconf                                    # macOS (Homebrew)
 ```
 
+To use abm-io from another CMake project, install it and find it as a package:
+
+```bash
+cmake -S . -B build -G Ninja -DABMIO_BUILD_TESTS=OFF -DABMIO_BUILD_BENCHMARKS=OFF -DCMAKE_INSTALL_PREFIX=<prefix>
+cmake --build build && cmake --install build
+# in the other project, configured with -DCMAKE_PREFIX_PATH=<prefix>:
+#   find_package(abmio 0.3 REQUIRED)
+#   target_link_libraries(my_target PRIVATE abmio::abmio)
+```
+
+Before 1.0.0 a request for 0.3 accepts 0.3.x only, since a minor version may change formats and the API.
+`abmio_HDF5` tells the other project whether the installation has the checkpoint container. `tests/install`
+is such a project, built by CI against an installation.
+
 `CONTRIBUTING.md` covers sanitizer, fuzzing and MPI builds. `-DABMIO_HIGHFIVE=ON` adds the HighFive side of
 the binding comparison (`docs/RATIONALE.md`, entry 12); conda-forge and Spack package HighFive, Ubuntu does not.
 

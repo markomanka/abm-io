@@ -13,6 +13,7 @@ the repository variables below.
 | Build matrix: Ubuntu 24.04 and 26.04 × GCC and Clang; macOS 15 | `ci.yml` · Build and test | GitHub-hosted | every push and PR | all |
 | Build and tests with conda-forge packages (`environment.yml`): Ubuntu 24.04 and macOS 15; macOS 26 | `conda.yml` | GitHub-hosted | every push and PR; macOS 26 daily and by hand | packaging |
 | `abm-gen` on the BioDynaMo fork's own classes, from its headers at a pinned commit, against a hand-checked expected output | `conda.yml` · abm-gen on BioDynaMo's classes | GitHub-hosted | every push and PR (not the macOS 26 runs) | generator |
+| Install rules and CMake package: abm-io installed, then `tests/install` built and run against it with `find_package(abmio)`; Ubuntu 24.04 and macOS 15 | `ci.yml` · Install and find_package | GitHub-hosted | every push and PR | packaging |
 | Unit, corruption, codec and physics tests (CTest) | `ci.yml` · Build and test | GitHub-hosted | every push and PR | all |
 | HDF5 tests (label `container`): the LZ4 filter, the binding comparison on the C API; with HighFive too in `conda.yml`, followed by `bench/h5binding/compare.py` | `ci.yml`, `conda.yml` | GitHub-hosted | every push and PR | checkpoints |
 | AddressSanitizer + UBSan | `ci.yml` · Sanitizers | GitHub-hosted | every push and PR | all |

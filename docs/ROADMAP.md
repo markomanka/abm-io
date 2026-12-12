@@ -18,7 +18,7 @@ and what to do when a version is cut.
 | 3 · Exchange | The library API for exchanging agents, built on the schema; delta encoding per neighbour; an optional MPI module | Multi-process tests pass; packing stays within 1.6× of the gather bound |
 | 4 · Visualization files | VTKHDF output for agents (point data) and continuum fields (image data) | Files open in ParaView and PyVista and match the simulation state |
 | 5 · Adapters | BioDynaMo adapter (generated) and PhysiCell adapter (hand-written); MultiCellDS import and export; boundary-behaviour consistency tests | In each simulator, a run continued from a checkpoint matches the uninterrupted run |
-| 6 · Release and packaging | Install rules and CMake package; conda-forge and Spack packages; a DOI per release | Installable from conda-forge and Spack; release 1.0 |
+| 6 · Release and packaging | Install rules and CMake package (delivered early, after 0.3.0); conda-forge and Spack packages; a DOI per release | Installable from conda-forge and Spack; release 1.0 |
 | R · Rust decoder experiment | The message and delta decoders in Rust behind a C interface, optional and off by default; Kani proofs of memory safety and round trip on bounded inputs; differential fuzzing and benchmarks against the C++ decoders | The proofs pass, fuzzing finds no divergence, and the decision is recorded: the codec core moves to Rust, or stays in C++ with CBMC and fuzzing |
 | Decisions | The open questions of `docs/INTEGRATION.md` | Each decision recorded in its issue |
 | *(not scheduled)* | Learned operations and live data from experiments: what to keep possible, in [LEARNED-OPERATIONS.md](LEARNED-OPERATIONS.md) | A design note, not a milestone |

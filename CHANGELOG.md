@@ -9,6 +9,17 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Added
 
+- Install rules and a CMake package, brought forward from 0.7.0 (part of #19): `cmake --install` puts the
+  static library, built position-independent, and the public headers under the prefix, with
+  `abmioConfig.cmake`, a version file accepting the same minor version only, and the LZ4 lookup the build
+  itself uses, so that another project finds abm-io with `find_package(abmio)` and links `abmio::abmio`.
+  The package records in `abmio_HDF5` whether it was built with HDF5 and then finds HDF5 itself. A CI job
+  ("Install and find_package", Ubuntu 24.04 and macOS 15) installs abm-io, checks that the installed
+  package names no path of the source or build tree, and builds and runs `tests/install` against it.
+  `ABMIO_INSTALL` (on when abm-io is the top-level project) turns the rules off. Decision 15 now says that
+  the BioDynaMo fork consumes abm-io this way, never as sources; `docs/VERSIONS.md` keeps conda-forge,
+  Spack and the release rules in 0.7.0.
+
 - Decisions 15 and 16 in `docs/RATIONALE.md`, of 12 December 2026: the BioDynaMo adapter (#19) is split,
   type declarations and the build step in abm-io and the runtime glue and restore test in the fork, joined
   by a shared interface; and the matrix around cells is environment, not agents, represented as fields on

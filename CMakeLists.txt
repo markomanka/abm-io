@@ -1,6 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.20)
 project(abmio VERSION 0.3.0 LANGUAGES CXX)
+# PROJECT_IS_TOP_LEVEL arrives with CMake 3.21; this is the same test.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+  set(ABMIO_TOP_LEVEL ON)
+else()
+  set(ABMIO_TOP_LEVEL OFF)
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,23 +26,15 @@ option(ABMIO_BUILD_GENERATOR_TESTS "Test abm-gen (needs Python 3 with the libcla
 option(ABMIO_RUST_CODEC "Build the Rust decoder and compare it with the C++ one (needs cargo); see rust/README.md" OFF)
 option(ABMIO_HDF5 "Build what needs HDF5: the LZ4 filter now, the checkpoint container next" ON)
 option(ABMIO_HIGHFIVE "Also build the HighFive side of the binding comparison (docs/RATIONALE.md entry 12)" OFF)
+option(ABMIO_INSTALL "Install the library, its headers and its CMake package" ${ABMIO_TOP_LEVEL})
 option(ABMIO_VELOC_TRIAL "Build the VeloC trial, docs/LATENCY.md experiment 5 (needs MPI and VeloC)" OFF)
 set(ABMIO_SANITIZE "" CACHE STRING "Sanitizers, e.g. address,undefined or thread")
 
-# --- LZ4: pkg-config first, plain search as fallback
-find_package(PkgConfig QUIET)
-if(PkgConfig_FOUND)
-  pkg_check_modules(LZ4 QUIET IMPORTED_TARGET liblz4)
-endif()
-if(TARGET PkgConfig::LZ4)
-  set(ABMIO_LZ4 PkgConfig::LZ4)
-else()
-  find_path(LZ4_INCLUDE_DIR lz4.h REQUIRED)
-  find_library(LZ4_LIBRARY NAMES lz4 REQUIRED)
-  add_library(abmio_lz4 INTERFACE)
-  target_include_directories(abmio_lz4 INTERFACE ${LZ4_INCLUDE_DIR})
-  target_link_libraries(abmio_lz4 INTERFACE ${LZ4_LIBRARY})
-  set(ABMIO_LZ4 abmio_lz4)
+# --- LZ4: pkg-config first, plain search as fallback; the same file is
+# installed with the package, so that projects finding abm-io resolve it alike
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/abmioLZ4.cmake)
+if(NOT abmio_LZ4_FOUND)
+  message(FATAL_ERROR "abm-io needs LZ4 (liblz4): neither pkg-config nor a plain search found it")
 endif()
 
 # --- HDF5, and HighFive for the binding comparison
@@ -68,11 +66,18 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 # --- library
+include(GNUInstallDirs)
 add_library(abmio src/exchange.cc src/codec.cc src/generated.cc src/records.cc src/schema.cc
                   src/status.cc src/manifest.cc src/durable.cc src/store.cc)
 add_library(abmio::abmio ALIAS abmio)
-target_include_directories(abmio PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(abmio PUBLIC ${ABMIO_LZ4} PRIVATE abmio_flags)
+target_include_directories(abmio PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                                        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+# abmio_flags carries this repository's warnings and instrumentation, which
+# are not a consumer's business, so it stays out of the installed interface.
+target_link_libraries(abmio PUBLIC abmio::lz4 PRIVATE $<BUILD_INTERFACE:abmio_flags>)
+# Position-independent, so that the static library can be linked into a
+# shared one, as a simulator's model library may be.
+set_target_properties(abmio PROPERTIES POSITION_INDEPENDENT_CODE ON EXPORT_NAME abmio)
 target_sources(abmio PRIVATE src/h5lz4_codec.cc)  # the filter's codec needs only LZ4
 if(ABMIO_HDF5)
   target_sources(abmio PRIVATE src/h5lz4.cc)  # its registration with HDF5
@@ -81,6 +86,29 @@ if(ABMIO_HDF5)
   # HDF5, and the fuzz build, which has none, compiles src/*.cc only.
   target_sources(abmio PRIVATE src/container/h5store.cc src/container/checkpoint_writer.cc src/container/checkpoint_reader.cc)
   target_link_libraries(abmio PUBLIC HDF5::HDF5)
+endif()
+
+# --- installation: the library, its public headers (the LZ4 filter's
+# registration among them) and a CMake package, so that a simulator finds
+# abm-io with find_package(abmio) and links abmio::abmio
+if(ABMIO_INSTALL)
+  include(CMakePackageConfigHelpers)
+  set(ABMIO_CMAKE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/abmio)
+  install(TARGETS abmio EXPORT abmioTargets
+          ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+          LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+          RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(DIRECTORY include/abmio DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} FILES_MATCHING PATTERN "*.h")
+  install(EXPORT abmioTargets NAMESPACE abmio:: DESTINATION ${ABMIO_CMAKE_DIR})
+  configure_package_config_file(cmake/abmioConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/abmioConfig.cmake
+                                INSTALL_DESTINATION ${ABMIO_CMAKE_DIR})
+  # Before 1.0.0 a minor version may change formats and the API
+  # (docs/VERSIONS.md), so a request for 0.3 accepts 0.3.x only.
+  write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/abmioConfigVersion.cmake
+                                   COMPATIBILITY SameMinorVersion)
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/abmioConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/abmioConfigVersion.cmake
+                cmake/abmioLZ4.cmake
+          DESTINATION ${ABMIO_CMAKE_DIR})
 endif()
 
 # --- the binding comparison: the same checkpoint writer and reader on the
