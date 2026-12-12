@@ -410,6 +410,63 @@ could not be taken back from files already written.
 
 ---
 
+## 15. The BioDynaMo adapter is split between abm-io and the fork
+
+**Decided** on 12 December 2026, before the adapter (issue #19) is written. The adapter has four parts: the
+declarations of BioDynaMo's own types (`FieldTraits` for its vectors, identifiers, agent pointers and
+uBLAS vectors); the build step that runs `abm-gen` within `bdm_add_executable`; the runtime glue that
+walks agents to save them, rebuilds them on restore, resolves identifiers, finds diffusion grids again and
+hooks into the scheduler; and the acceptance test, that `cell_division` restored ends bit for bit like an
+uninterrupted run.
+
+**Chosen:** the first two in abm-io, tested on the fork's headers at a pinned commit as `abm-gen` already
+is; the last two in the fork, which consumes abm-io at a pinned commit until abm-io is packaged (0.7.0).
+The interface between the two halves is shared, and a change to it is made by a pair of pull requests,
+one per repository.
+
+**Rejected:**
+
+- **All in abm-io:** abm-io's CI would have to build BioDynaMo, and every change to the fork's internals
+  would break abm-io's pin.
+- **All in the fork:** workable, and the simplest for a first restore, but the type declarations and the
+  build step would then be tested only where BioDynaMo is built, and a second simulator would find no
+  pattern to follow in abm-io.
+
+**Why.** The split keeps the standard and its interfaces under abm-io's tests, where a second simulator, a
+flavour of PhysiCell for instance, would follow the same pattern; and it leaves the code that touches
+BioDynaMo's internals where those internals change.
+
+**What it costs.** Coordination: the shared interface moves only by pairs of pull requests.
+
+**What would change our mind.** An interface that changes so often that pairs of pull requests become the
+main cost of the work; or BioDynaMo adopting abm-io upstream, which would make the fork's half part of
+BioDynaMo itself.
+
+---
+
+## 16. The matrix is environment, not agents
+
+**Decided in part** on 12 December 2026, while designing how abm-io would carry the matrix around cells
+([STRUCTURES.md](STRUCTURES.md)).
+
+**Decided:** segments of matrix are not agents. The matrix guides, bounds and skews what cells do without
+acting itself, and agents for its segments would multiply what a simulator schedules for no behaviour.
+It is treated as environment, as diffusion grids are: read and written by agents, updated by operations of
+its own, with identities that survive a resume where cells change it.
+
+**Open:** whether a given matrix is represented as fields on a grid (F), as a discrete network that is not
+agents (N3), or both together, which is allowed. A mock run is to measure the cost of each (bytes,
+identity stability, partition cuts, local queries, and what a field loses of a network); the choice per
+model remains a modelling decision.
+
+**Rejected:** segments as agents (N2), the choice PhysiMeSS made for fibres, for the reason above.
+
+**What would change our mind.** A model in which segments behave by themselves, such as a matrix component
+that self-assembles by its own rules; or a measurement showing that a simulator's agent machinery handles
+the matrix more cheaply than a separate structure with its own index.
+
+---
+
 ## What this episode taught about the documents
 
 Two of the objections were misreadings, and both are our fault:
