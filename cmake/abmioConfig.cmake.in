@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# abm-io's CMake package: find_package(abmio) defines abmio::abmio.
+# abmio_HDF5 says whether this installation was built with HDF5, that is with
+# the LZ4 filter's registration and the checkpoint container.
+@PACKAGE_INIT@
+
+set(abmio_HDF5 @ABMIO_HDF5@)
+
+include(CMakeFindDependencyMacro)
+include("${CMAKE_CURRENT_LIST_DIR}/abmioLZ4.cmake")
+if(NOT abmio_LZ4_FOUND)
+  set(abmio_FOUND FALSE)
+  set(abmio_NOT_FOUND_MESSAGE "abm-io needs LZ4 (liblz4), which was not found")
+  return()
+endif()
+if(abmio_HDF5)
+  find_dependency(HDF5 COMPONENTS C)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/abmioTargets.cmake")
+check_required_components(abmio)

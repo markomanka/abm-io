@@ -421,7 +421,9 @@ uninterrupted run.
 
 **Chosen:** the first two in abm-io, tested on the fork's headers at a pinned commit as `abm-gen` already
 is; the last two in the fork, which consumes abm-io at a pinned commit until abm-io is packaged (0.7.0).
-The interface between the two halves is shared, and a change to it is made by a pair of pull requests,
+The fork finds abm-io with `find_package(abmio)`, from abm-io built and installed at that commit in its CI,
+and never takes abm-io's sources into its own build; abm-io's install rules and CMake package therefore
+arrive before 0.7.0. The interface between the two halves is shared, and a change to it is made by a pair of pull requests,
 one per repository.
 
 **Rejected:**
