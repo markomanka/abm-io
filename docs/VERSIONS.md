@@ -17,11 +17,16 @@ project: validating against a real simulator is part of what 1.0.0 means, not of
 | 0.4.0 | Exchange as a library API on the schema, with delta encoding per neighbour, behind a transport interface (#84) | 3 | next |
 | 0.5.0 | Visualization files: VTKHDF for agents and continuum fields | 4 | |
 | 0.6.0 | Adapters: BioDynaMo through `abm-gen`, PhysiCell by hand, MultiCellDS in and out | 5 | |
-| 0.7.0 | Packaging: conda-forge and Spack, and the rules a package's release follows | 6 | |
+| 0.7.0 | Packaging: conda-forge and Spack; Linux distribution packages through the Open Build Service, as aimed for BioDynaMo ([fork issue #11](https://github.com/markomanka/biodynamo/issues/11)); and the rules a package's release follows | 6 | |
 
 Install rules and the CMake package (`find_package(abmio)`) were planned for 0.7.0 and arrived after 0.3.0,
 on 12 December 2026, because the BioDynaMo fork consumes abm-io as an installed package rather than as
 sources (`docs/RATIONALE.md`, decision 15).
+
+Distribution packages ask more of the build than `find_package` does. What stands on 12 December 2026:
+the build downloads nothing and needs GoogleTest only for the tests, as an offline package build requires;
+`-DBUILD_SHARED_LIBS=ON` builds, installs and links, but the library carries no versioned SONAME yet, which
+distributions expect, and which before 1.0.0 would follow the minor version. Both are for 0.7.0.
 
 A patch version fixes something without changing a format or an interface.
 
