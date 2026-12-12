@@ -9,6 +9,10 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Added
 
+- `docs/VERSIONS.md` and `docs/ROADMAP.md`: 0.7.0 aims also at Linux distribution packages through the Open
+  Build Service, as the BioDynaMo fork does (its issue #11), and records what such packages ask of the
+  build that is not done yet: a versioned SONAME for the shared library.
+
 - Install rules and a CMake package, brought forward from 0.7.0 (part of #19): `cmake --install` puts the
   static library, built position-independent, and the public headers under the prefix, with
   `abmioConfig.cmake`, a version file accepting the same minor version only, and the LZ4 lookup the build
