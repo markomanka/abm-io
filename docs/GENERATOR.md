@@ -190,6 +190,9 @@ run ends exactly like an uninterrupted one, is to cover them (issue #19).
 CMake regenerates the header when the model's headers or the side file change. For BioDynaMo this hooks into
 `bdm_add_executable` during step 3.
 
+The build step and the declarations of BioDynaMo's own types live here; the runtime glue and the
+restore test live in the fork (decision 15 of [RATIONALE.md](RATIONALE.md)).
+
 ## Testing
 
 - **In abm-io's CI:** `tests/generator` holds a miniature BioDynaMo (its macros, its own types, classes with

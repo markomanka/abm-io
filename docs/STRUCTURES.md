@@ -49,32 +49,65 @@ consumes, not as a recommendation; whatever is adopted passes the rules in *Usin
 
 The licence of each tool other than those marked is to be checked before any converter is written.
 
-## Hypotheses for storing a network
+## The matrix is environment, not agents
 
-**N1. Nodes as an agent type, segments as a relation.** Nodes get identifiers and positions like agents;
-segments are an edge table (source node, target node, attributes), as `INTEGRATION.md` already specifies
-for relations. Reuses everything that exists. Calls a node an agent, which it is not in any biological
-sense, and gives segments no identity of their own.
+Decided on 12 December 2026 (decision 16 of [RATIONALE.md](RATIONALE.md)); how it is represented is not.
 
-**N2. Segments as an agent type, with their end nodes.** A segment carries its identifier and the
-identifiers of its two nodes; nodes are a light type with a position. This is the choice PhysiMeSS made for
-fibres, and it is the one that lets cells find, cut and lay down segments through the simulator's own
-neighbour search. Costs one more type per network.
+**Not agents.** A segment of matrix has no behaviour of its own: the matrix guides migration and
+exploration, shapes diffusion and skews deposition by being boundary and context, not by acting. Making
+each segment an agent would multiply the agents a simulator schedules, sorts and balances, for nothing
+those agents would do.
 
-**N3. A structure kind in the schema, beside agent types.** Identifiers and tables as for agents, but
-declared as a structure, so that a reader knows it is not a population. Cleanest to read; adds a kind to the
-schema that every reader must know.
+**Passive, but not static.** Three properties keep it from being a lookup table, and each constrains the
+design:
 
-What decides between them, and is to be found out rather than assumed:
+- **Cells rewrite it**: they degrade, deposit, cross-link and align it by traction. Its state must be
+  changeable locally, and what changes must keep an identity across a resume.
+- **It holds signals**: growth factors bound to the matrix are released when it is degraded, so it
+  carries state beyond its geometry.
+- **It deforms and transmits force**: fibrous matrix carries a cell's traction far beyond the cell, one way
+  cells sense each other at a distance. That needs a mechanical update, which is an operation of the
+  simulator, not a behaviour, and not something abm-io computes.
 
-- **Whether cells change the structure during a run.** If they do, segments need identities that survive a
-  resume and a move between processes (N2 or N3). If the structure is fixed, N1 or a mesh-like table is
-  enough.
-- **Whether a network crosses process boundaries.** A segment cut by a subdomain boundary needs an owner,
-  as an agent has one. Networks large enough to partition bring the question meshes already face, where
-  partitioners such as those of the Zoltan family are the established answer.
-- **Size.** A scaffold of 10⁶ segments and a cortex of 10⁹ neurite segments do not want the same layout
-  for the exchange.
+The matrix therefore sits where a simulator keeps its diffusion grids: an environment that agents read
+and write, with operations of its own.
+
+**The representation in memory and the layout in a file are separate choices.** The first belongs to the
+simulator; abm-io needs only that identities survive the round trip, so that a file can be laid out by
+what measures best.
+
+## Hypotheses for representing the matrix
+
+**F. Fields on a grid.** Density, orientation and anisotropy per voxel, as in the matrix model of Metzcar
+et al. (bioRxiv 2022.11.21.514608) for PhysiCell. The cheapest, already covered by abm-io's continuum
+fields, and enough where the matrix is context. It loses fibre-level topology: which fibres touch, guidance
+along a single fibre, the percolation of stiffness.
+
+**N3. A discrete network that is not agents.** A structure kind in the schema, beside agent types, with
+stable identifiers, a spatial index of its own, and attributes that cell behaviours query and modify.
+Needed where topology matters: engineered scaffolds, and possibly vessels as centrelines. Adds a kind that
+every reader must know.
+
+**F and N3 may coexist** in one simulation, for instance a field for bulk matrix and a network for a
+scaffold within it, and abm-io is to accept both. Which a model uses is a modelling choice, not abm-io's.
+
+**N1, kept as a baseline only.** Nodes as an agent type and segments as a relation, which `INTEGRATION.md`
+already allows. Measured beside F and N3 so that the cost of the new kind is known, not assumed.
+
+**N2, dropped.** Segments as agents with their end nodes, the choice PhysiMeSS made for fibres. Dropped
+for the reason above. **What would bring it back:** a model in which segments behave by themselves, for
+instance a matrix component that self-assembles by rules of its own.
+
+What is to be measured rather than assumed, by a mock run without a simulator (planned, not yet run):
+
+- bytes per layout, and how they grow as remodelling accumulates;
+- whether identities stay stable through cuts, deposits and cross-links, and whether a restore is exact;
+- the fraction of segments cut by partitions of 2 to 64 subdomains, which is what an exchange would cost;
+- for N3, how many segments a cell's local query examines, counted rather than timed;
+- for F, what the field loses of the network it was derived from, in alignment and connectivity.
+
+Two things the mock cannot decide: whether cells remodel the matrix in a given model, which is a
+modelling question, and the cost of neighbour search inside a simulator, which is measured there.
 
 ## Hypotheses for storing a mesh
 
@@ -127,9 +160,10 @@ parallel in memory (FASTMath, ATPESC 2025). abm-io's files would be the file-bas
 
 ## Open questions
 
-- N1, N2 or N3, decided by the first simulation in which cells remodel a network.
-- Whether nodes and segments are exchanged between processes like agents, and how a segment across a
-  boundary is owned.
+- The layout of N3 in a file, and whether F and N3 need anything beyond the mock's measurements to be
+  specified in `INTEGRATION.md`.
+- How a segment of N3 across a process boundary is owned, and whether N3 is exchanged between processes
+  at all or rebuilt from a shared file.
 - Whether a mesh is ever changed by a simulation that abm-io serves, which decides whether M1 is needed at
   all.
 - Which tool first gets a converter. pyLatticeDSO is the cheapest to try, since its design module installs
@@ -152,6 +186,8 @@ parallel in memory (FASTMath, ATPESC 2025). abm-io's files would be the file-bas
   modeling of fiber network mechanics. *J. Mech. Phys. Solids* 205, 106257 (2025).
   https://doi.org/10.1016/j.jmps.2025.106257
 - ToFiE: topology-aware fiber extraction. arXiv:2604.18230.
+- Metzcar J, Duggan BS, Fischer B, et al. A model of multicellular communication mediated through
+  extracellular matrix microstructure. bioRxiv (2022). https://doi.org/10.1101/2022.11.21.514608
 - Danilov A, et al. Methods of graph network reconstruction in personalized medicine. *Int. J. Numer. Meth.
   Biomed. Engng* (2015).
 - Boman E, Dobrev V, Ibanez DA, Jansen KE, Kolev T, Merson J, Sahni O, Shephard MS, Smith CW, Stowell M.

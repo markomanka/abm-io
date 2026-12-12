@@ -9,6 +9,13 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Added
 
+- Decisions 15 and 16 in `docs/RATIONALE.md`, of 12 December 2026: the BioDynaMo adapter (#19) is split,
+  type declarations and the build step in abm-io and the runtime glue and restore test in the fork, joined
+  by a shared interface; and the matrix around cells is environment, not agents, represented as fields on
+  a grid, as a discrete network that is not agents, or both, to be measured by a mock run.
+  `docs/STRUCTURES.md` drops segments as agents and states what the mock is to measure;
+  `docs/GENERATOR.md` says where each half of the adapter lives.
+
 - `docs/STRUCTURES.md`, a design note on structures that are not cells: networks (truss lattices, fibre
   networks, vascular centrelines, neurite arbors) and meshes, for native matrix and for engineered
   scaffolds alike. It surveys the tools producing them, dated 12 December 2026, states the hypotheses for
