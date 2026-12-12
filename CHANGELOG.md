@@ -132,6 +132,9 @@ affects results.
   Ubuntu 24.04 and 26.04 and macOS 15 on every pull request, macOS 26 weekly; Ubuntu 22.04 is no longer
   tested.
 
+- macOS 26 runs every day instead of weekly, and a release needs a passing macOS 26 run on its exact
+  commit (`docs/QUALITY-GATES.md`, "Platforms"), as in the BioDynaMo fork.
+
 ### Fixed
 
 - Files are the same bytes for the same data on every build: no group records times, and every HDF5

@@ -11,7 +11,7 @@ the repository variables below.
 | --- | --- | --- | --- | --- |
 | Policies (no global allocator hooks, SPDX headers) and formatting | `ci.yml` · Policy and format | GitHub-hosted | every push and PR | all |
 | Build matrix: Ubuntu 24.04 and 26.04 × GCC and Clang; macOS 15 | `ci.yml` · Build and test | GitHub-hosted | every push and PR | all |
-| Build and tests with conda-forge packages (`environment.yml`): Ubuntu 24.04 and macOS 15; macOS 26 | `conda.yml` | GitHub-hosted | every push and PR; macOS 26 weekly and by hand | packaging |
+| Build and tests with conda-forge packages (`environment.yml`): Ubuntu 24.04 and macOS 15; macOS 26 | `conda.yml` | GitHub-hosted | every push and PR; macOS 26 daily and by hand | packaging |
 | `abm-gen` on the BioDynaMo fork's own classes, from its headers at a pinned commit, against a hand-checked expected output | `conda.yml` · abm-gen on BioDynaMo's classes | GitHub-hosted | every push and PR (not the macOS 26 runs) | generator |
 | Unit, corruption, codec and physics tests (CTest) | `ci.yml` · Build and test | GitHub-hosted | every push and PR | all |
 | HDF5 tests (label `container`): the LZ4 filter, the binding comparison on the C API; with HighFive too in `conda.yml`, followed by `bench/h5binding/compare.py` | `ci.yml`, `conda.yml` | GitHub-hosted | every push and PR | checkpoints |
@@ -36,10 +36,22 @@ together; a change to it is made in both repositories, by a pair of pull request
 
 - **Ubuntu: the two newest LTS releases GitHub hosts**, today 24.04 and 26.04, on every pull request.
 - **macOS 15 on every pull request**, through conda-forge.
-- **macOS 26 once a week**, on Mondays at 04:00 UTC on the default branch, and by hand, through
-  conda-forge. It reports and does not block merges, because macOS runners are often short.
+- **macOS 26 every day**, at 03:17 UTC on the default branch, and by hand on any branch (`conda.yml`, "Run
+  workflow", with "newest macOS" ticked), through conda-forge. It reports and does not block merges,
+  because macOS runners are often short.
+- **A release, or a recommendation of a commit, needs a passing macOS 26 run on that exact commit**,
+  linked where the release or recommendation is stated. A run that never got a machine (cancelled with
+  runner `none`, or queued with no jobs) is a missing check, not a pass; so is a pass on another commit.
 - **Both move together.** When GitHub hosts a new Ubuntu LTS or macOS release, both repositories take
   it, and drop the oldest, in the same pair of pull requests.
+
+Until 11 December 2026 the macOS 26 run was weekly (Mondays at 04:00 UTC). What the fork's record showed
+then: its scheduled runs of 23 and 30 November 2026 passed; GitHub created them about ten hours late, between
+14:01 and 14:54 UTC; its run of 7 December stayed queued four days with no jobs at all. GitHub-hosted runners
+have no queue priority, and scheduled runs start on the default branch only, so a release branch, should this
+repository have one, gets macOS 26 by hand. A daily run at an off-peak minute leaves at most a day without a
+result when one run is lost. Should hosted capacity stay short, a paid larger macOS runner or a Mac someone
+provides would take the scheduled and by-hand runs, never pull requests.
 
 Here, Ubuntu 24.04 also keeps Ubuntu's HDF5 1.10 in the matrix, and 26.04 brings a newer HDF5 from Ubuntu
 itself; conda-forge provides HDF5 2.x. Ubuntu 22.04 was dropped on 21 November 2026, as in the fork on

@@ -6,10 +6,12 @@ on:
   push:
     branches: [main]
   pull_request:
-  # macOS 26 once a week on main, and by hand with "newest macOS" ticked; it
+  # macOS 26 every day on main, and by hand with "newest macOS" ticked; it
   # reports and does not block merges (docs/QUALITY-GATES.md, "Platforms").
+  # An off-peak minute, away from the start of an hour, when GitHub's
+  # scheduled runs are most often late.
   schedule:
-    - cron: '0 4 * * 1'
+    - cron: '17 3 * * *'
   workflow_dispatch:
     inputs:
       newest_macos:
@@ -21,9 +23,10 @@ permissions:
   contents: read
 
 concurrency:
-  # The weekly run has a group of its own, so that it and a push to main do
-  # not cancel each other.
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # The daily run has a group of its own, so that it and a push to main do
+  # not cancel each other; so does a macOS 26 run started by hand, so that it
+  # and an ordinary run started by hand on the same branch do not either.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ inputs.newest_macos && 'macos26' || 'default' }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
