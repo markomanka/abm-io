@@ -9,6 +9,12 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Added
 
+- `docs/STRUCTURES.md`, a design note on structures that are not cells: networks (truss lattices, fibre
+  networks, vascular centrelines, neurite arbors) and meshes, for native matrix and for engineered
+  scaffolds alike. It surveys the tools producing them, dated 12 December 2026, states the hypotheses for
+  storing each form and what would decide between them, keeps coupling of solvers outside abm-io, and
+  lists the rules for using such tools dependably. Nothing in it is scheduled.
+
 - `abm-gen` writes `using Subtypes = std::tuple<…>` for every described type from which a behaviour
   derives (part of #10): the concrete behaviour classes it found, the simulator's and the model's
   together, so that the adapter no longer writes it. Classes with a pure virtual function are left out.
