@@ -47,6 +47,7 @@ simulators connect.
 | `docs/STORAGE-BACKENDS.md` | A design note: one contract, several places to put the bytes |
 | `docs/LATENCY.md` | A design note: what a step waits for, what threading may change, and the experiments deciding it |
 | `docs/LEARNED-OPERATIONS.md` | A design note: keeping learned operations and live experimental data possible |
+| `docs/STRUCTURES.md` | A design note: networks and meshes, for the matrix, vessels and scaffolds around cells |
 
 ## Build and test
 
