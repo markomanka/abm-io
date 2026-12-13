@@ -16,9 +16,11 @@ namespace abmio {
 namespace h5binding {
 namespace {
 
-std::string PathFor(const Binding& b, bool lz4) {
-  return std::string("abmio_h5binding_") + b.Name() + (lz4 ? "_lz4" : "_raw") +
-         ".h5";
+// Each test names its files after itself, so that the two tests can run at
+// once (ctest -j) without writing the same file.
+std::string PathFor(const char* test, const Binding& b, bool lz4) {
+  return std::string("abmio_h5binding_") + test + "_" + b.Name() +
+         (lz4 ? "_lz4" : "_raw") + ".h5";
 }
 
 TEST(H5Binding, EachBindingRoundTripsWithAndWithoutTheFilter) {
@@ -30,7 +32,7 @@ TEST(H5Binding, EachBindingRoundTripsWithAndWithoutTheFilter) {
       layout.chunk = 1024;
       layout.lz4 = lz4;
       layout.cache_bytes = 4u << 20;
-      const std::string path = PathFor(*b, lz4);
+      const std::string path = PathFor("roundtrip", *b, lz4);
       std::string why;
       ASSERT_TRUE(b->Write(path, layout, records, &why)) << b->Name() << why;
       ReadResult r;
@@ -44,6 +46,7 @@ TEST(H5Binding, EachBindingRoundTripsWithAndWithoutTheFilter) {
       } else {
         EXPECT_TRUE(r.filters.empty()) << b->Name();
       }
+      std::remove(path.c_str());
     }
   }
 }
@@ -57,7 +60,7 @@ TEST(H5Binding, EachBindingReadsTheOthersFiles) {
       layout.agents = 3000;
       layout.chunk = 512;
       layout.lz4 = lz4;
-      const std::string path = PathFor(*writer, lz4);
+      const std::string path = PathFor("cross", *writer, lz4);
       std::string why;
       ASSERT_TRUE(writer->Write(path, layout, records, &why)) << why;
       for (const auto& reader : bindings) {
@@ -72,8 +75,8 @@ TEST(H5Binding, EachBindingReadsTheOthersFiles) {
     }
   }
   for (const auto& b : bindings) {
-    std::remove(PathFor(*b, false).c_str());
-    std::remove(PathFor(*b, true).c_str());
+    std::remove(PathFor("cross", *b, false).c_str());
+    std::remove(PathFor("cross", *b, true).c_str());
   }
 }
 

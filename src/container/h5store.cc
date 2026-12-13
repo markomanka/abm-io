@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "container/h5store.h"
 
+#include <cstdio>
 #include <cstring>
 
 #include "abmio/h5lz4.h"
@@ -89,8 +90,27 @@ void Untimed(hid_t creation_properties) {
   H5Pset_obj_track_times(creation_properties, 0);
 }
 
+// Whether a link exists at a relative path, one component at a time: given a
+// path whose intermediate group is missing, H5Lexists fails, and HDF5 1.10
+// prints its error stack, rather than answering no. Each prefix is asked only
+// once the one before it is known to exist.
 bool Exists(hid_t group, const std::string& name) {
-  return H5Lexists(group, name.c_str(), H5P_DEFAULT) > 0;
+  std::size_t start = 0;
+  for (;;) {
+    const std::size_t slash = name.find('/', start);
+    const std::string prefix = name.substr(0, slash);
+    if (slash != std::string::npos && prefix.size() == start) {
+      start = slash + 1;  // a doubled or leading '/'
+      continue;
+    }
+    if (H5Lexists(group, prefix.c_str(), H5P_DEFAULT) <= 0) {
+      return false;
+    }
+    if (slash == std::string::npos) {
+      return true;
+    }
+    start = slash + 1;
+  }
 }
 
 uint64_t RowsOf(hid_t set) {
@@ -119,6 +139,13 @@ Status CreateFile(const std::string& path, Id* file, std::string* why) {
 }
 
 Status OpenFile(const std::string& path, Id* file, std::string* why) {
+  // A missing file is reported here: asked about one, H5Fis_hdf5 fails
+  // rather than answering no, and HDF5 1.10 prints its error stack.
+  std::FILE* probe = std::fopen(path.c_str(), "rb");
+  if (probe == nullptr) {
+    return Fail(Status::kIo, why, path + " is missing or cannot be read");
+  }
+  std::fclose(probe);
   if (H5Fis_hdf5(path.c_str()) <= 0) {
     return Fail(Status::kIo, why, path + " is missing or is not an HDF5 file");
   }
