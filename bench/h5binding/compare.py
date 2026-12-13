@@ -4,7 +4,8 @@
 
     bench/h5binding/compare.py BUILD_DIR [--agents N] [--chunk C] [--cache BYTES]
 
-Runs BUILD_DIR/abmio_h5binding_compare in a fresh directory, then compares the
+Runs BUILD_DIR/abmio_h5binding_compare in a fresh directory, which it writes
+into as its current directory, then compares the
 files the bindings wrote: `h5diff` for contents, `h5dump -pH` for structure
 and storage layout, `cmp` for bytes, and h5py with hdf5plugin as the
 third-party reader the contract promises. Tools that are missing are reported
@@ -38,14 +39,14 @@ def main():
     p.add_argument("--cache", type=int, default=0)
     p.add_argument("--keep", action="store_true", help="keep the files")
     args = p.parse_args()
-    binary = os.path.join(args.build_dir, "abmio_h5binding_compare")
+    binary = os.path.abspath(os.path.join(args.build_dir, "abmio_h5binding_compare"))
     if not os.path.exists(binary):
         sys.exit(f"{binary} not found: build with -DABMIO_HDF5=ON")
 
     work = tempfile.mkdtemp(prefix="abmio-h5binding-")
     print(f"files in {work}")
     r = run([binary, "--agents", str(args.agents), "--chunk", str(args.chunk),
-             "--cache", str(args.cache), "--dir", work])
+             "--cache", str(args.cache)], cwd=work)
     sys.stdout.write(r.stdout)
     sys.stderr.write(r.stderr)
     failed = r.returncode != 0

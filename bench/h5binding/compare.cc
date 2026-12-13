@@ -5,7 +5,7 @@
 // and file size per phase. Each phase runs in a child process, so its peak
 // resident size is its own and the chunk-bounded writer's memory is visible.
 //
-//   abmio_h5binding_compare [--agents N] [--chunk C] [--cache BYTES] [--dir D]
+//   abmio_h5binding_compare [--agents N] [--chunk C] [--cache BYTES]
 //
 // Prints one line per phase, tab-separated, and exits non-zero if any phase
 // failed or any agent read back differently from the one written. Timings
@@ -76,7 +76,6 @@ int main(int argc, char** argv) {
   Layout layout;
   layout.agents = 1000000;
   layout.chunk = 16384;
-  std::string dir = ".";
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     const char* value = i + 1 < argc ? argv[i + 1] : nullptr;
@@ -89,13 +88,9 @@ int main(int argc, char** argv) {
     } else if (arg == "--cache" && value) {
       layout.cache_bytes = std::strtoull(value, nullptr, 10);
       ++i;
-    } else if (arg == "--dir" && value) {
-      dir = value;
-      ++i;
     } else {
       std::fprintf(stderr,
-                   "usage: %s [--agents N] [--chunk C] [--cache BYTES] "
-                   "[--dir D]\n",
+                   "usage: %s [--agents N] [--chunk C] [--cache BYTES]\n",
                    argv[0]);
       return 2;
     }
@@ -118,8 +113,9 @@ int main(int argc, char** argv) {
     Layout l = layout;
     l.lz4 = lz4;
     for (const auto& b : bindings) {
+      // In the current directory: no path comes from the command line.
       const std::string path =
-          dir + "/" + b->Name() + (lz4 ? "-lz4" : "-raw") + ".h5";
+          std::string(b->Name()) + (lz4 ? "-lz4" : "-raw") + ".h5";
       Phase p = InChild(
           std::string("write\t") + b->Name() + (lz4 ? "\tlz4" : "\traw"), [&] {
             std::string why;
@@ -140,29 +136,26 @@ int main(int argc, char** argv) {
   for (const auto& file : files) {
     const std::string& path = file.second;
     for (const auto& b : bindings) {
-      Phase p = InChild(
-          std::string("read\t") + b->Name() + "\t" +
-              path.substr(dir.size() + 1),
-          [&] {
-            std::string why;
-            ReadResult r;
-            if (!b->Read(path, layout.chunk, &r, &why)) {
-              std::fprintf(stderr, "%s: %s\n", b->Name(), why.c_str());
-              return false;
-            }
-            if (r.agents != layout.agents || r.mismatches != 0 ||
-                !(r.records == records)) {
-              std::fprintf(stderr,
-                           "%s reading %s: %llu agents, %llu "
-                           "mismatches, records %s\n",
-                           b->Name(), path.c_str(),
-                           static_cast<unsigned long long>(r.agents),
-                           static_cast<unsigned long long>(r.mismatches),
-                           r.records == records ? "equal" : "differ");
-              return false;
-            }
-            return true;
-          });
+      Phase p = InChild(std::string("read\t") + b->Name() + "\t" + path, [&] {
+        std::string why;
+        ReadResult r;
+        if (!b->Read(path, layout.chunk, &r, &why)) {
+          std::fprintf(stderr, "%s: %s\n", b->Name(), why.c_str());
+          return false;
+        }
+        if (r.agents != layout.agents || r.mismatches != 0 ||
+            !(r.records == records)) {
+          std::fprintf(stderr,
+                       "%s reading %s: %llu agents, %llu "
+                       "mismatches, records %s\n",
+                       b->Name(), path.c_str(),
+                       static_cast<unsigned long long>(r.agents),
+                       static_cast<unsigned long long>(r.mismatches),
+                       r.records == records ? "equal" : "differ");
+          return false;
+        }
+        return true;
+      });
       std::printf("%s\t%.3f\t%.0f\t%.1f\t%.1f\t%d\n", p.what.c_str(), p.seconds,
                   raw_mb / p.seconds, p.peak_kib / 1024.0,
                   FileSize(path) / 1048576.0, p.status);
