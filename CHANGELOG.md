@@ -7,6 +7,8 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## 0.4.0 — 13 December 2026
 
+DOI [10.5281/zenodo.25151711](https://doi.org/10.5281/zenodo.25151711).
+
 Checkpoints of real models, and abm-io as a package. Checkpoints now hold what BioDynaMo's classes are
 made of: enumerations with their enumerators, maps, nested records and lists of behaviours. abm-io installs
 with a CMake package, and its half of the BioDynaMo adapter is done: BioDynaMo's own types are declared
