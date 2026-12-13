@@ -242,6 +242,16 @@ if(ABMIO_BUILD_BENCHMARKS)
   if(ABMIO_HDF5)
     add_executable(abmio_h5binding_compare bench/h5binding/compare.cc)
     target_link_libraries(abmio_h5binding_compare PRIVATE abmio_h5binding abmio_flags)
+    # The mock run of docs/STRUCTURES.md (#110): matrix layouts F, N3 and N1.
+    # The test runs it small and checks that every layout reads back exactly
+    # and that a resume matches the uninterrupted run.
+    add_executable(matrix_mock bench/matrix_mock/matrix_mock.cc)
+    target_link_libraries(matrix_mock PRIVATE abmio abmio_flags)
+    if(ABMIO_BUILD_TESTS)
+      add_test(NAME matrix_mock.smoke COMMAND matrix_mock --quick
+               WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+      set_tests_properties(matrix_mock.smoke PROPERTIES LABELS bench TIMEOUT 120)
+    endif()
   endif()
 endif()
 
