@@ -135,6 +135,13 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Fixed
 
+- With HDF5 1.10, the container no longer prints HDF5's error stacks when it asks about something absent:
+  a path is looked up one group at a time, so a missing intermediate group answers no instead of failing,
+  and a missing file is reported before HDF5 is asked to open it. The test suite printed 148 such stacks
+  with HDF5 1.10.10 and now prints none; nothing failed either way.
+- The two binding-comparison tests (`H5Binding`) wrote files of the same names in the working directory,
+  and collided when `ctest -j` ran them at once; each now names its files after itself and removes them.
+
 - `abm-gen` on BioDynaMo's own headers (part of #10): cursors of a kind libclang's Python bindings do not
   know, which the headers of BioDynaMo's current dependencies produce, are skipped instead of stopping the
   generator with a `ValueError`, and a parse error names the file it is in rather than the header given on
