@@ -22,6 +22,12 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 - Columns of identifiers (`kAgentId`) are written through HDF5's built-in byte shuffle before LZ4 (decision
   17). Files stay format version 1, and the 0.4.0 reader, h5py and any HDF5 tool read them unchanged.
 
+### Fixed
+
+- A small table no longer takes a whole chunk per column: a column with a row per object gets a chunk no
+  longer than its table. A checkpoint's own records took 12.7 MB with LZ4 at the default chunk, 15.3 MB
+  uncompressed, and now take 58 kB.
+
 ### Decisions
 
 17 is decided: columns of identifiers are shuffled before LZ4, by HDF5's own filter; a delta, and the
@@ -38,6 +44,8 @@ shuffle on every column, were measured and rejected.
 - *Identifier columns: a byte shuffle before LZ4* in `docs/FINDINGS.md`: the shuffle took identifier columns
   from 4 bytes a row to 0.07–0.26 in identifier order and 2.6 in spatial order, and made writing and reading
   faster; N3 now costs 0–3 % more than N1 a segment, not 11–44 %.
+- *Small tables took whole chunks* in `docs/FINDINGS.md`: the records every checkpoint holds took 3.2–15.3 MB
+  of mostly empty chunks, and take 58 kB with the fix.
 
 ## 0.4.0 — 13 December 2026
 

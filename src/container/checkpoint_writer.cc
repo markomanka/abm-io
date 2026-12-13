@@ -227,12 +227,13 @@ Status CheckpointWriter::Refuse(const std::string& path,
 
 Status CheckpointWriter::BeginTable(const std::string& path,
                                     const detail::TableSpec& spec,
-                                    Table** table, std::string* why) {
+                                    uint64_t rows, Table** table,
+                                    std::string* why) {
   if (!impl_->file.ok()) {
     return Fail(Status::kIo, why, "the checkpoint is not open");
   }
   std::unique_ptr<Table> t;
-  Status s = CreateTable(path, spec, &t, why);
+  Status s = CreateTable(path, spec, rows, &t, why);
   if (s != Status::kOk) {
     return s;
   }
@@ -243,6 +244,7 @@ Status CheckpointWriter::BeginTable(const std::string& path,
 
 Status CheckpointWriter::CreateTable(const std::string& path,
                                      const detail::TableSpec& spec,
+                                     uint64_t rows,
                                      std::unique_ptr<Table>* table,
                                      std::string* why) {
   if (path.empty() || !impl_->paths.insert(path).second) {
@@ -298,6 +300,15 @@ Status CheckpointWriter::CreateTable(const std::string& path,
   h5::ColumnLayout layout;
   layout.chunk_rows = impl_->options.chunk_rows;
   layout.lz4 = impl_->options.lz4;
+  // A column with a row per object needs no chunk longer than the table:
+  // HDF5 allocates whole chunks, and a record's string column would
+  // otherwise take a chunk of 16-byte slots, 1 MiB at the default, for one
+  // row. Elements of variable-size fields and lists keep the full chunk,
+  // since their number is not known here.
+  h5::ColumnLayout per_row = layout;
+  if (rows > 0 && rows < per_row.chunk_rows) {
+    per_row.chunk_rows = rows;
+  }
   const std::size_t n = t->fields.size();
   t->columns.resize(n);
   t->keys.resize(n);
@@ -323,7 +334,7 @@ Status CheckpointWriter::CreateTable(const std::string& path,
           break;
         }
         t->children[i].emplace_back();
-        s = CreateTable(path + "/" + f.name + "/" + child.type, child,
+        s = CreateTable(path + "/" + f.name + "/" + child.type, child, 0,
                         &t->children[i].back(), why);
       }
     } else {
@@ -333,9 +344,9 @@ Status CheckpointWriter::CreateTable(const std::string& path,
       s = ParentOf(group.get(), f.name, &holder, &parent, &leaf, why);
       if (s == Status::kOk) {
         s = f.kind == Kind::kString
-                ? h5::StringColumn::Create(parent, leaf, layout.chunk_rows,
+                ? h5::StringColumn::Create(parent, leaf, per_row.chunk_rows,
                                            &t->strings[i], why)
-                : h5::Column::Create(parent, leaf, f.element, f.count, layout,
+                : h5::Column::Create(parent, leaf, f.element, f.count, per_row,
                                      &t->columns[i], why);
       }
     }

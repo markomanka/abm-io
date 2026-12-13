@@ -367,6 +367,45 @@ TEST(CheckpointWriter, RecordsAreTablesWithOneRow) {
   EXPECT_EQ(flags, (std::vector<uint8_t>{1, 0, 1}));
 }
 
+// HDF5 allocates whole chunks: a column with a row per object gets a chunk
+// no longer than its table, so that small tables cost what they hold. With
+// the default chunk, these records took 12.7 MB before 0.5 and 58 kB after.
+TEST(CheckpointWriter, SmallTablesTakeNoWholeChunk) {
+  const std::string path = Path("small_tables");
+  std::string why;
+  CheckpointWriter writer;
+  ASSERT_EQ(writer.Open(path, {}, &why), Status::kOk) << why;
+  SimulationRecord sim;
+  sim.time_unit = "h";
+  ProvenanceRecord provenance;
+  provenance.abmio_version = "0.4.0";
+  std::vector<ComponentRecord> components(4);
+  ASSERT_EQ(writer.WriteRecord("records/abmio.Simulation", sim, &why),
+            Status::kOk)
+      << why;
+  ASSERT_EQ(writer.WriteRecord("records/abmio.Provenance", provenance, &why),
+            Status::kOk)
+      << why;
+  ASSERT_EQ(writer.WriteTable<ComponentRecord>(
+                "components", components.size(),
+                [&components](uint64_t i) -> ComponentRecord& {
+                  return components[i];
+                },
+                &why),
+            Status::kOk)
+      << why;
+  ASSERT_EQ(writer.Close(&why), Status::kOk) << why;
+  EXPECT_LT(Bytes(path).size(), 128u * 1024);
+
+  h5::Id file;
+  ASSERT_EQ(h5::OpenFile(path, &file, &why), Status::kOk) << why;
+  h5::Id set(H5Dopen2(file.get(), "components/name", H5P_DEFAULT), H5Dclose);
+  h5::Id dcpl(H5Dget_create_plist(set.get()), H5Pclose);
+  hsize_t chunk = 0;
+  ASSERT_EQ(H5Pget_chunk(dcpl.get(), 1, &chunk), 1);
+  EXPECT_EQ(chunk, 4u);
+}
+
 TEST(CheckpointWriter, TheFileCarriesTheSchemaOfWhatItHolds) {
   std::vector<Cell> cells = Cells(10);
   const std::string path = Path("schema");
