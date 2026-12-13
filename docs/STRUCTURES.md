@@ -144,8 +144,10 @@ unchanged, so N3 in a file needs a place, a kind and checks, not a new container
 - **Not in the file:** the spatial index. N3 needed one over segments (it tested five times fewer segments
   than N1's search through nodes on fibre networks), but it is the simulator's, built on restore.
 
-To measure before specifying, not decided by the mock: whether a byte shuffle or a delta before LZ4 takes
-the identifier columns down to a byte or two.
+Measured since, on 13 December 2026: HDF5's byte shuffle before LZ4 takes the identifier columns to
+0.07–0.26 bytes a row in identifier order, so that a segment's identifier costs N3 0–3 % over N1 instead
+of 11–44 %; a delta adds little. Identifier columns are now shuffled (entry 17 of
+[RATIONALE.md](RATIONALE.md); [FINDINGS.md](FINDINGS.md), *Identifier columns: a byte shuffle before LZ4*).
 
 ## Hypotheses for storing a mesh
 

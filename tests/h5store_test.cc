@@ -133,6 +133,63 @@ TEST(H5Store, AnAgentIdentifierIsNotMistakenForAnInteger) {
   EXPECT_EQ(b.element(), ElementType::kUInt64);
 }
 
+// Identifier columns are shuffled before LZ4, other integers are not, and the
+// shuffle is HDF5's own filter, so a reader needs nothing new to undo it.
+TEST(H5Store, IdentifierColumnsAreShuffledBeforeLz4) {
+  const std::string path = Path("shuffle");
+  const uint64_t rows = 20000;
+  std::vector<uint64_t> ids(rows);
+  for (uint64_t i = 0; i < rows; ++i) {
+    ids[i] = 1000003 + 3 * i + (i % 7 == 0);  // ascending, with gaps
+  }
+  std::string why;
+  {
+    Id file;
+    ASSERT_EQ(CreateFile(path, &file, &why), Status::kOk) << why;
+    ColumnLayout layout;
+    layout.chunk_rows = 4096;
+    for (auto [name, element] : {std::pair{"uid", ElementType::kAgentId},
+                                 std::pair{"count", ElementType::kUInt64}}) {
+      Column column;
+      ASSERT_EQ(
+          Column::Create(file.get(), name, element, 1, layout, &column, &why),
+          Status::kOk)
+          << why;
+      ASSERT_EQ(column.Append(ids.data(), rows, &why), Status::kOk) << why;
+    }
+  }
+  Id file;
+  ASSERT_EQ(OpenFile(path, &file, &why), Status::kOk) << why;
+  auto filters = [&](const char* name, hsize_t* stored) {
+    Id set(H5Dopen2(file.get(), name, H5P_DEFAULT), H5Dclose);
+    *stored = H5Dget_storage_size(set.get());
+    Id dcpl(H5Dget_create_plist(set.get()), H5Pclose);
+    std::vector<H5Z_filter_t> out;
+    for (int i = 0; i < H5Pget_nfilters(dcpl.get()); ++i) {
+      unsigned flags = 0, config = 0;
+      size_t elements = 0;
+      out.push_back(H5Pget_filter2(dcpl.get(), static_cast<unsigned>(i), &flags,
+                                   &elements, nullptr, 0, nullptr, &config));
+    }
+    return out;
+  };
+  hsize_t shuffled = 0, plain = 0;
+  EXPECT_EQ(filters("uid", &shuffled),
+            (std::vector<H5Z_filter_t>{H5Z_FILTER_SHUFFLE, 32004}));
+  EXPECT_EQ(filters("count", &plain), (std::vector<H5Z_filter_t>{32004}));
+  // The point of it: far fewer bytes for the same identifiers.
+  EXPECT_LT(shuffled * 4, plain);
+  for (const char* name : {"uid", "count"}) {
+    Column column;
+    ASSERT_EQ(Column::Open(file.get(), name, &column, &why), Status::kOk)
+        << why;
+    EXPECT_TRUE(column.lz4());
+    std::vector<uint64_t> back(rows);
+    ASSERT_EQ(column.Read(0, rows, back.data(), &why), Status::kOk) << why;
+    EXPECT_EQ(back, ids) << name;
+  }
+}
+
 TEST(H5Store, StringsSurviveTheRoundTrip) {
   const std::vector<std::string> values = {"biodynamo", "", "µm",
                                            "a longer one, with spaces",

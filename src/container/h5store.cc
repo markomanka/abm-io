@@ -300,6 +300,12 @@ Status Column::Create(hid_t group, const std::string& name, ElementType element,
   H5Pset_fill_time(dcpl.get(), H5D_FILL_TIME_ALLOC);
   Untimed(dcpl.get());
   if (layout.lz4) {
+    // Identifiers are 64-bit integers whose high bytes rarely change: HDF5's
+    // own byte shuffle groups those bytes before LZ4 sees them, and every
+    // reader undoes it without a plugin (docs/RATIONALE.md, entry 17).
+    if (element == ElementType::kAgentId) {
+      H5Pset_shuffle(dcpl.get());
+    }
     H5Pset_filter(dcpl.get(), kLz4FilterId, H5Z_FLAG_MANDATORY, 0, nullptr);
   }
   // A cache of exactly one chunk: smaller, and every partial chunk becomes a

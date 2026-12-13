@@ -467,6 +467,30 @@ model remains a modelling decision.
 that self-assembles by its own rules; or a measurement showing that a simulator's agent machinery handles
 the matrix more cheaply than a separate structure with its own index.
 
+## 17. Identifier columns are shuffled before LZ4
+
+**Decided** on 13 December 2026, from the measurement in [FINDINGS.md](FINDINGS.md), *Identifier columns:
+a byte shuffle before LZ4*.
+
+**Decided:** a compressed column whose elements are identifiers (element type `kAgentId`: agents' own
+identifiers, references to them, the ends of an edge, the nodes of a segment, the keys or values of a map
+of them) passes through HDF5's built-in byte shuffle before the LZ4 filter. Other columns do not.
+
+**Why.** An identifier is a 64-bit integer whose high bytes rarely change from row to row; LZ4 alone, looking
+for repeated byte sequences, stored one in 4 bytes. Grouping the bytes of equal rank first took that to
+0.07–0.26 bytes in identifier order and to 2.6 in spatial order, and made writing and reading faster. The
+shuffle is part of HDF5 itself, so every reader, h5py included, undoes it without a plugin, and abm-io's
+reader as released in 0.4.0 reads such a column unchanged: it looks only for the LZ4 filter among a column's
+filters. The format version therefore stays 1. Bytes a file holds are not part of the contract; what it
+restores is.
+
+**Rejected:** a delta before LZ4, which was better only by fractions of a byte where identifiers were still
+consecutive, worse elsewhere, and would need a filter readers lack or a change to what a column means;
+the shuffle on every column, which enlarged a column of few distinct values by up to 143 %.
+
+**What would change our mind.** A real model's agent tables on which the shuffle loses; or a reader in use
+that cannot apply HDF5's own filters, which no HDF5 build known to us lacks.
+
 ---
 
 ## What this episode taught about the documents

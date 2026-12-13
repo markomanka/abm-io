@@ -317,8 +317,8 @@ all of them on every restore from N1.
 | F, h = 10 µm, LZ4, round 0 → round 8 | 0.09 → 0.43 MB | 0.40 → 0.40 MB | 0.20 → 0.71 MB | 1.38 → 1.38 MB |
 
 What N3 adds over N1 is the segment identifier: 8 bytes uncompressed, 3 to 4.6 compressed, because LZ4
-alone does little with an increasing 64-bit column (it would need a byte shuffle or a delta, not measured
-here). Bytes grow with the nodes rather than the segments: deposits add nodes off the lattice's grid, whose
+alone does little with an increasing 64-bit column (a byte shuffle removes nearly all of it: see
+*Identifier columns: a byte shuffle before LZ4* below). Bytes grow with the nodes rather than the segments: deposits add nodes off the lattice's grid, whose
 positions compress worse. F is small and its uncompressed size does not change with remodelling; it
 compresses only where the matrix is regular (the lattice before deposits), and not at all for the fibres.
 Uncompressed sizes rise in steps because HDF5 allocates whole chunks.
@@ -393,6 +393,56 @@ thing it did not exercise: the rule that a resumed run starts its identifiers on
 checkpoint would reissue the identifier of anything removed before the checkpoint that had been the
 newest; it never happened here, and the record of the next identifiers costs one row. The layout
 proposed from these results is in `STRUCTURES.md`.
+
+## Identifier columns: a byte shuffle before LZ4
+
+Measured on 13 December 2026 in the sandbox (x86-64, two cores; h5py 3.16 with its own HDF5 2.0.0 and
+`hdf5plugin` 7.1.0 for the recompression; abm-io on Ubuntu 24.04's HDF5 1.10.10 for the repeated mock run),
+on the files of the matrix mock above at its default size, with
+`bench/matrix_mock/identifier_columns.py`. The question left open there: LZ4 alone stored an increasing
+64-bit identifier in 4 bytes, and N3's identifier columns were 42–84 % of its file. Each column was
+recompressed in chunks of 16,384 rows four ways: LZ4 alone; HDF5's built-in byte shuffle, then LZ4; a delta
+down the column, then LZ4; both. The delta is not an HDF5 filter and stands for what a change to the format
+would buy.
+
+Bytes per row, round 0 → round 8 of remodelling (identifier order unless stated):
+
+| Column | LZ4 | Shuffle + LZ4 | Delta + LZ4 | Delta + shuffle + LZ4 |
+| --- | --- | --- | --- | --- |
+| Lattice, node and segment identifiers | 4.00 | 0.07 → 0.11–0.16 | 0.03 → 0.12–0.22 | 0.03 → 0.07–0.11 |
+| Lattice, segment endpoints (two per row) | 6.29 → 6.34 | 0.22 → 0.44 | 0.08 → 0.39 | 0.10 → 0.60 |
+| Fibres, node and segment identifiers | 4.00 | 0.07 → 0.16–0.26 | 0.03 → 0.18–0.32 | 0.03 → 0.11–0.18 |
+| Fibres, segment endpoints | 7.51 → 7.54 | 3.06 → 3.24 | 4.73 → 5.02 | 4.54 → 5.87 |
+| Fibres, round 8, spatial order: identifiers / endpoints | 4.20–4.24 / 6.95 | 2.59–2.68 / 5.03 | 4.03–4.47 / 8.02 | 5.12–5.16 / 10.01 |
+
+The shuffle alone did nearly all of it, and was never worse than LZ4 alone on an identifier column, in either
+order. The delta beat it only where identifiers were still consecutive, by fractions of a byte; it was worse
+on the fibres' endpoints and in spatial order, and it would need either a filter readers lack or a change to
+what a column means. Writing and reading a column of 4 × 10⁶ identifiers in memory, the shuffle made both
+faster, since LZ4 then had less to do: ascending, 0.86 → 1.69 GB/s writing and 0.59 → 1.17 reading (4.00 →
+0.30 bytes per row); in random order, 0.69 → 2.12 and 0.95 → 1.24 (4.97 → 3.04).
+
+On other columns the shuffle is not a gain: on the same files it cut node positions by 11–43 % and a small
+integer column by 39–42 %, left another unchanged, and enlarged the segments' radius by 40–143 %, a
+column of few distinct values whose 8-byte repeats LZ4 finds before the shuffle splits them.
+
+**With the shuffle on identifier columns only**, the mock run repeated (every layout still restored bit for
+bit, and both resumes still matched the uninterrupted run):
+
+| Bytes per segment, LZ4, round 0 → round 8 | Lattice, 3.2 × 10⁵ | Fibres, 2.9 × 10⁵ |
+| --- | --- | --- |
+| N3, identifier order | 13.9 → 2.6; 15.4 → 4.1 | 34.1 → 22.7; 35.2 → 24.1 |
+| N1 | 9.7 → 2.5; 11.1 → 4.0 | 30.8 → 22.9; 31.8 → 23.9 |
+| N3 over N1 | +44 % → +2.0 %; +38 % → +2.8 % | +11 % → −1.2 %; +11 % → +0.5 % |
+| N3 in spatial order over identifier order | +2.7 % → +99 %; +3.8 % → +71 % | +8.7 % → +43 %; +9.1 % → +40 % |
+
+**What this decides.** Identifier columns are shuffled before LZ4 (`RATIONALE.md`, entry 17): the
+segment identifier that N3 keeps and N1 cannot now costs 0–3 % of a segment instead of 11–44 %, and
+reading such a file needs nothing new, since the shuffle is HDF5's own filter. It also widens the gap
+between identifier and spatial order, which favours identifier order as `STRUCTURES.md` proposed. Not
+measured: agents' tables of a real model, whose identifiers a simulator may keep in spatial order, where the
+shuffle still took 4.2 bytes to 2.6 here; and offsets of variable-size fields, also increasing 64-bit
+integers, which this decision does not touch.
 
 ## References
 
