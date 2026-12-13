@@ -67,7 +67,7 @@ struct Voxel {            // F: one row per voxel
   double orientation[6];  // length-weighted mean of d d^T: xx yy zz xy xz yz
 };
 
-struct Counters {  // the next identifiers, written as a record
+struct Counters {  // the next identifiers, written to abm-io's table of them
   uint64_t next_node = 1;
   uint64_t next_segment = 1;
 };
@@ -127,18 +127,6 @@ struct TypeTraits<mock::Voxel> {
   static void Visit(V& v) {
     v(Field("density").Unit("um^-2"), &mock::Voxel::density);
     v(Field("orientation"), &mock::Voxel::orientation);
-  }
-};
-
-template <>
-struct TypeTraits<mock::Counters> {
-  static constexpr const char* kName = "mock::MatrixCounters";
-  static constexpr uint32_t kVersion = 1;
-  using Base = void;
-  template <class V>
-  static void Visit(V& v) {
-    v(Field("next_node").Reference(), &mock::Counters::next_node);
-    v(Field("next_segment").Reference(), &mock::Counters::next_segment);
   }
 };
 
@@ -760,9 +748,7 @@ abmio::CheckpointOptions Options(bool lz4, uint64_t chunk) {
   return o;
 }
 
-const char* kN3Nodes = "structures/matrix/nodes";
-const char* kN3Segments = "structures/matrix/segments";
-const char* kN3Counters = "records/mock::MatrixCounters";
+const char* kN3 = "matrix";
 const char* kN1Nodes = "agents/mock::MatrixNode";
 const char* kN1Edges = "relations/fibre";
 const char* kF = "environment/matrix";
@@ -816,6 +802,21 @@ void SpatialOrder(const Network& net, std::vector<Node>* nodes,
     segs->push_back(net.segments[k.second]);
 }
 
+// Reads N3 through abm-io's network reader, which checks it as it was checked
+// on writing.
+void GetN3(abmio::CheckpointReader& r, std::vector<Node>* nodes,
+           std::vector<Segment>* segs) {
+  std::string why;
+  uint64_t n = 0, g = 0;
+  Check(r.NetworkRows<Node, Segment>(kN3, &n, &g, &why), kN3, why);
+  nodes->resize(n);
+  segs->resize(g);
+  Check(r.ReadNetwork<Node, Segment>(
+            kN3, n, [&](uint64_t i) -> Node& { return (*nodes)[i]; }, g,
+            [&](uint64_t i) -> Segment& { return (*segs)[i]; }, &why),
+        kN3, why);
+}
+
 Written WriteN3(const Network& net, const std::string& path, bool lz4,
                 uint64_t chunk, bool spatial) {
   Written out;
@@ -827,18 +828,20 @@ Written WriteN3(const Network& net, const std::string& path, bool lz4,
   Timer tw;
   abmio::CheckpointWriter w;
   Check(w.Open(path, Options(lz4, chunk), &why), path, why);
-  Put(w, kN3Nodes, nodes);
-  Put(w, kN3Segments, segs);
-  std::string cpath = kN3Counters;
-  Check(w.WriteRecord(cpath, net.next, &why), cpath, why);
+  Check(w.WriteNetwork<Node, Segment>(
+            kN3, nodes.size(), [&](uint64_t i) -> Node& { return nodes[i]; },
+            segs.size(), [&](uint64_t i) -> Segment& { return segs[i]; },
+            net.next.next_node, net.next.next_segment, &why),
+        path, why);
   Check(w.Close(&why), path, why);
   out.write_ms = tw.Ms();
   out.bytes = std::filesystem::file_size(path);
   Timer tr;
   abmio::CheckpointReader r;
   Check(r.Open(path, Options(lz4, chunk), &why), path, why);
-  std::vector<Node> rn = Get<Node>(r, kN3Nodes);
-  std::vector<Segment> rs = Get<Segment>(r, kN3Segments);
+  std::vector<Node> rn;
+  std::vector<Segment> rs;
+  GetN3(r, &rn, &rs);
   out.read_ms = tr.Ms();
   out.exact = SameNodes(nodes, rn) && SameSegments(segs, rs);
   return out;
@@ -1457,10 +1460,14 @@ Network Restore(const std::string& path, double L, bool counters_from_record) {
   Check(r.Open(path, abmio::CheckpointOptions(), &why), path, why);
   Network net;
   net.L = L;
-  net.nodes = Get<Node>(r, kN3Nodes);
-  net.segments = Get<Segment>(r, kN3Segments);
+  GetN3(r, &net.nodes, &net.segments);
   if (counters_from_record) {
-    Check(r.ReadRecord(kN3Counters, &net.next, &why), kN3Counters, why);
+    Check(r.NextIdentifier(abmio::NetworkNodeSpace(kN3), &net.next.next_node,
+                           &why),
+          kN3, why);
+    Check(r.NextIdentifier(abmio::NetworkSegmentSpace(kN3),
+                           &net.next.next_segment, &why),
+          kN3, why);
   } else {  // INTEGRATION.md's rule as written: one more than the largest
     for (const Node& n : net.nodes)
       net.next.next_node = std::max(net.next.next_node, n.uid + 1);

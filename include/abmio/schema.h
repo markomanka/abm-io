@@ -61,9 +61,12 @@ using AgentId = uint64_t;
 inline constexpr AgentId kNoAgent = 0;
 
 // Hands out agent identifiers without coordination: process `rank` of `ranks`
-// takes first + rank, first + rank + ranks, and so on. After a restart, pass
-// one more than the largest identifier in the checkpoint as `first`; the number
-// of processes may differ. Requires rank < ranks and first > 0.
+// takes first + rank, first + rank + ranks, and so on. Each checkpoint records
+// Peek() as the agents' next identifier (CheckpointWriter::SetNextIdentifier);
+// after a restart, pass the largest such value among the files read as
+// `first` (FirstAfterRestart), so that no identifier is issued twice even if
+// its agent was removed; the number of processes may differ. Requires
+// rank < ranks and first > 0.
 class AgentIdAllocator {
  public:
   AgentIdAllocator(uint32_t rank, uint32_t ranks, AgentId first = 1)
@@ -79,6 +82,14 @@ class AgentIdAllocator {
   AgentId next_;
   uint64_t stride_;
 };
+
+// The `first` of a restarted run: the agents' next identifier the checkpoint
+// recorded, or, for a file written before 0.5 that records none (0), one more
+// than the largest identifier in it, which reissues the identifier of the
+// newest agent if it had been removed.
+constexpr AgentId FirstAfterRestart(AgentId recorded, AgentId largest) {
+  return recorded != kNoAgent ? recorded : largest + 1;
+}
 
 // ---------------------------------------------------------------------------
 // Fields

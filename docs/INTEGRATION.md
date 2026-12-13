@@ -115,9 +115,13 @@ stored elements, as a list of agent pointers is a list of agent identifiers.
 
 Every agent carries a 64-bit identifier, unique across processes for the whole run; 0 means *no agent*. abm-io
 never reuses identifiers: process *r* of *n* takes *first + r*, *first + r + n*, and so on, without coordination.
-After a restart, *first* is one more than the largest identifier in the checkpoint, so the number of processes
-may change. A simulator may reuse identifiers at its users' choice, provided a generation counter keeps them
-unique.
+Each checkpoint records the **next identifier** of its agents, one row in `/identifiers` (below), which
+the simulator gives to `CheckpointWriter::SetNextIdentifier`: the allocator's `Peek()`, larger than every
+identifier the process has issued, including those of agents removed since. After a restart, *first* is the largest such value among the files read, so the number of
+processes may change and no identifier is issued twice. A file without the row, as every file written
+before 0.5 is, falls back to one more than the largest identifier in it, which reissues the identifier of
+the newest agent if that agent had been removed (`FirstAfterRestart` in `abmio/schema.h`). A simulator may
+reuse identifiers at its users' choice, provided a generation counter keeps them unique.
 
 ### Relations
 
@@ -151,6 +155,9 @@ Checkpoints are HDF5 files, readable without abm-io by any HDF5 tool that has th
 /agents/<type>/<field>/values, /offsets  a variable-size field: its elements, and where each row's begin
 /agents/<type>/<field>/keys, /values, /offsets  a map: its entries' keys and values, and where each row's begin
 /environment/<name>    continuum fields (for example substance concentrations): values, origin, spacing, unit
+/structures/<name>/nodes/uid, /<field>      a network's nodes, one row each (see Structures)
+/structures/<name>/segments/uid, /nodes, /<field>  its segments, one row each; nodes holds the two ends
+/identifiers           a table: the next identifier of each space of identifiers (agents, each network's)
 /records/<type>/<field>  one dataset per field, with one row, for the types below
 /random                a table: one row per random stream (generator key and counter)
 /components            a table: what this run depended on (see Provenance)
@@ -224,7 +231,7 @@ both carry a version, both evolve by the rules above, and both are covered by th
 no second set of rules for "everything that is not an agent", which is what a simulation's own state,
 written in attributes, would have become.
 
-abm-io defines five types for what every simulation has; a simulator adds its own as it likes, and they are
+abm-io defines six types for what every simulation has; a simulator adds its own as it likes, and they are
 read back the same way:
 
 | Type | Shape | Holds |
@@ -234,8 +241,40 @@ read back the same way:
 | `abmio.Provenance` | record | what wrote this checkpoint: abm-io's version, the schema's digest, the seed, the compression decision and the inputs it was made from |
 | `abmio.Component` | table | one row per thing the run depended on (below) |
 | `abmio.Lineage` | table | one row per accepted discontinuity: where a resume went ahead although something changed |
+| `abmio.Identifiers` | table | one row per space of identifiers: its name and the next identifier, beyond every one issued in it |
 
 The cost is nothing worth measuring: a few rows beside millions of agents.
+
+### Structures
+
+Structures are what lies around and between cells and is not an agent: the extracellular matrix, vessels
+as centrelines, a scaffold's lattice. They are environment, as continuum fields are (entry 16 of
+[RATIONALE.md](RATIONALE.md)); a model may keep its matrix as a field in `/environment`, as a network here,
+or both. The reasons for this layout, and the measurements behind it, are in
+[STRUCTURES.md](STRUCTURES.md).
+
+A **network** is a group `/structures/<name>` with the attribute `abmio_structure` = `network`, holding two
+tables of the simulator's own described types, with the attributes every table carries:
+
+- `nodes`: one row per node, with a field `uid`, an agent identifier, then any other fields (a position,
+  a material);
+- `segments`: one row per segment, with a field `uid`, an agent identifier; a field `nodes`, the
+  identifiers of its two ends; then any other fields (a radius, cross-links, an age).
+
+Each node and each segment keeps its identifier for life, so that a row means the same after any number
+of cuts and deposits, and a segment re-joining two nodes is told from the one cut before it. Ends are
+node identifiers, never row numbers. Rows are written in the simulator's order; identifier order compresses
+best. `/identifiers` holds the next identifier of each kind, in the spaces `structures/<name>/nodes` and
+`structures/<name>/segments`. `CheckpointWriter::WriteNetwork` and `CheckpointReader::ReadNetwork`
+(`abmio/checkpoint.h`) write and read both tables and those rows.
+
+A network is checked before it is written and after it is read, and refused with the row named, if an
+identifier is 0 or repeated within its table, an end names no node of the network or both ends the same
+node, or a next identifier is missing or not beyond every identifier of its kind. The spatial index a
+simulator needs to query segments is not stored: it is rebuilt on restore. How a network is divided among
+processes, and whether it is exchanged between them or rebuilt by each from a shared file, is decided with
+the exchange (version 0.5.0); until then a network is written whole, in one process's file. Meshes are not yet specified
+(see STRUCTURES.md, M1 and M2).
 
 ### Provenance: what a run depended on
 

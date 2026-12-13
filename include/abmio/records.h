@@ -67,6 +67,14 @@ struct LineageRecord {
   std::string at;           ///< ISO 8601, UTC
 };
 
+/// The next identifier of one space of identifiers: larger than every
+/// identifier issued in it so far, including those of objects since removed.
+/// One row per space: "agents", and two per network (abmio/network.h).
+struct IdentifierRecord {
+  std::string space;
+  uint64_t next = 0;
+};
+
 /// Every difference that affects results between the components a checkpoint
 /// was written with and those present now: a changed version, the same version
 /// with different content, a component gone or a new one. A component counts
@@ -166,6 +174,18 @@ struct TypeTraits<ComponentRecord> {
     v(Field("digest"), &ComponentRecord::digest);
     v(Field("affects_results"), &ComponentRecord::affects_results);
     v(Field("reference"), &ComponentRecord::reference);
+  }
+};
+
+template <>
+struct TypeTraits<IdentifierRecord> {
+  static constexpr const char* kName = "abmio.Identifiers";
+  static constexpr uint32_t kVersion = 1;
+  using Base = void;
+  template <class V>
+  static void Visit(V& v) {
+    v(Field("space"), &IdentifierRecord::space);
+    v(Field("next"), &IdentifierRecord::next);
   }
 };
 
