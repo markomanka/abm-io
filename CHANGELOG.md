@@ -9,6 +9,16 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Added
 
+- `abmio/biodynamo.h`, BioDynaMo's own member types declared for abm-io (part of #19, the abm-io half of
+  the adapter): `MathArray`, `AgentUid`, `AgentPointer<T>`, `InlineVector<Behavior*, N>`, `DiffusionGrid*`
+  as the grid's continuum identifier, and Boost uBLAS vectors. The job "abm-gen on BioDynaMo's classes"
+  now writes and reads a checkpoint table of each of BioDynaMo's agent classes, syntax only, against the
+  fork's headers, which instantiates every visit function.
+- A declared scalar may be stored converted, through `Load` and `Store` as references are, without being a
+  reference; and a `std::vector` of a declared scalar is stored as a variable-size array of its stored
+  elements, agent identifiers for a list of agent pointers. The compile check against the fork's headers
+  found the need: `NeuronSoma::daughters_` is a `std::vector<AgentPointer<NeuriteElement>>`.
+
 - The job "abm-gen on BioDynaMo's classes" also compiles the generated description against the fork's
   headers, syntax only, with the fork's declaration of `abmio::TypeTraits` first and with abm-io's first
   (part of #19). The fork befriends the descriptions since its commit `11a220f` with its own declaration of

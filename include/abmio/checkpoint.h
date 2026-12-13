@@ -219,7 +219,8 @@ constexpr bool IsVectorOfElements() {
   if constexpr (HasFieldTraits<M>::value) {
     return FieldTraits<M>::kKind == Kind::kVector;
   } else if constexpr (IsStdVector<M>::value) {
-    return kIsElement<typename M::value_type>;
+    return kIsElement<typename M::value_type> ||
+           IsDeclaredScalar<typename M::value_type>();
   } else {
     return false;
   }
@@ -241,8 +242,9 @@ struct CanReserve<M, std::void_t<decltype(std::declval<M&>().reserve(0))>>
 /// A map's key as it is stored, by which entries are ordered.
 template <class K>
 auto StoredKey(const K& key) {
-  if constexpr (IsFieldReference<K>::value) {
-    return static_cast<uint64_t>(FieldTraits<K>::Load(key));
+  if constexpr (IsFieldReference<K>::value || HasFieldLoad<K>::value) {
+    return static_cast<typename FieldTraits<K>::Element>(
+        FieldTraits<K>::Load(key));
   } else if constexpr (HasFieldTraits<K>::value) {
     K copy = key;
     return static_cast<typename FieldTraits<K>::Element>(
@@ -353,6 +355,15 @@ class BlockCollector {
           append(element);
         }
         column.lengths.push_back(size);
+      } else if constexpr (IsDeclaredScalar<typename M::value_type>()) {
+        // Through FieldTraits, each element as it is stored; a copy, so that
+        // the member is left as it is.
+        PerElement<ByteAppender> elements(append);
+        for (std::size_t i = 0; i < member.size(); ++i) {
+          typename M::value_type element = member[i];
+          elements(f, element);
+        }
+        column.lengths.push_back(member.size());
       } else {
         // By value, so that std::vector<bool>'s proxies work too.
         for (std::size_t i = 0; i < member.size(); ++i) {
@@ -513,6 +524,12 @@ class BlockScatter {
           typename Traits::Element element{};
           take(element);
           Traits::At(member, i) = element;
+        }
+      } else if constexpr (IsDeclaredScalar<typename M::value_type>()) {
+        PerElement<ByteTaker> elements(take);
+        member.resize(size);
+        for (std::size_t i = 0; i < size; ++i) {
+          elements(f, member[i]);
         }
       } else {
         member.resize(size);

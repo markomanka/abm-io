@@ -48,9 +48,40 @@ struct Cell : Agent {
   double diameter_ = 0;
   AgentPointer<Cell> mother_;
 };
+// A pointer stored converted: the grid's identifier, looked up again on
+// writing back, as BioDynaMo's behaviours hold a diffusion grid.
+struct Grid {
+  int32_t id;
+};
+inline Grid gGrids[3] = {{0}, {1}, {2}};
+
+struct Secretor {
+  Grid* grid_ = nullptr;
+};
 }  // namespace sim
 
 namespace abmio {
+
+template <>
+struct FieldTraits<sim::Grid*> {
+  static constexpr Kind kKind = Kind::kScalar;
+  using Element = int32_t;
+  static int32_t Load(sim::Grid* const& g) { return g ? g->id : -1; }
+  static void Store(sim::Grid*& g, int32_t id) {
+    g = id >= 0 && id < 3 ? &sim::gGrids[id] : nullptr;
+  }
+};
+
+template <>
+struct TypeTraits<sim::Secretor> {
+  static constexpr const char* kName = "sim::Secretor";
+  static constexpr uint32_t kVersion = 1;
+  using Base = void;
+  template <class V>
+  static void Visit(V& v) {
+    v(Field("grid"), &sim::Secretor::grid_);
+  }
+};
 
 // Declared once per simulator, in its adapter.
 template <class T, std::size_t N>
@@ -207,6 +238,29 @@ TEST(FieldTraits, ReadingLeavesReferencesUnchanged) {
   EXPECT_EQ(c.uid_.reused, 3u);
   EXPECT_EQ(c.mother_.uid.index, 9u);
   EXPECT_EQ(c.mother_.uid.reused, 1u);
+}
+
+TEST(FieldTraits, AScalarStoredConvertedIsNotAReference) {
+  const TypeDescription d = Describe<sim::Secretor>();
+  ASSERT_EQ(d.fields.size(), 1u);
+  EXPECT_EQ(d.fields[0].kind, Kind::kScalar);
+  EXPECT_EQ(d.fields[0].element, ElementType::kInt32);
+  EXPECT_EQ(ElementSizes<sim::Secretor>(Role::kExchange),
+            std::vector<uint32_t>{4});
+}
+
+TEST(FieldTraits, AScalarStoredConvertedGoesThroughLoadAndStore) {
+  sim::Secretor s;
+  s.grid_ = &sim::gGrids[2];
+  Copier copy;
+  VisitElements<sim::Secretor>(copy, s, Role::kExchange);
+  ASSERT_EQ(copy.values.size(), 1u);
+  EXPECT_EQ(copy.values[0], 2.0);
+  EXPECT_EQ(s.grid_, &sim::gGrids[2]);  // Store(m, Load(m)) leaves m unchanged
+
+  Recorder r;  // writes 1, the identifier of another grid
+  VisitElements<sim::Secretor>(r, s, Role::kExchange);
+  EXPECT_EQ(s.grid_, &sim::gGrids[1]);
 }
 
 }  // namespace
