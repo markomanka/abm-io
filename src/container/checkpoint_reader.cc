@@ -157,6 +157,71 @@ Status CheckpointReader::Refuse(const std::string& path,
   return Fail(Status::kBadSchema, why, "cannot read " + path + ": " + problem);
 }
 
+Status CheckpointReader::Malformed(const std::string& name,
+                                   const std::string& problem,
+                                   std::string* why) {
+  return Fail(Status::kCorrupt, why,
+              "the network " + name + " is malformed: " + problem);
+}
+
+Status CheckpointReader::IsNetwork(const std::string& name, std::string* why) {
+  if (!impl_->file.ok()) {
+    return Fail(Status::kIo, why, "the checkpoint is not open");
+  }
+  const std::string path = "structures/" + name;
+  h5::Id group;
+  std::string kind;
+  if (h5::Group(impl_->file.get(), path, false, &group, why) != Status::kOk) {
+    return Fail(Status::kBadSchema, why, "the file holds no structure " + name);
+  }
+  if (h5::ReadAttribute(group.get(), "abmio_structure", &kind, why) !=
+      Status::kOk) {
+    return Fail(Status::kCorrupt, why,
+                "the structure " + name + " does not say what kind it is");
+  }
+  if (kind != "network") {
+    return Fail(Status::kBadSchema, why,
+                "the structure " + name + " is a " + kind + ", not a network");
+  }
+  return Status::kOk;
+}
+
+Status CheckpointReader::NextIdentifier(const std::string& space, AgentId* next,
+                                        std::string* why) {
+  if (!impl_->file.ok()) {
+    return Fail(Status::kIo, why, "the checkpoint is not open");
+  }
+  *next = kNoAgent;
+  if (h5::MemberOf(impl_->file.get(), kIdentifiersTable) == h5::Member::kNone) {
+    return Status::kOk;  // written before 0.5
+  }
+  uint64_t rows = 0;
+  Status s = Rows<IdentifierRecord>(kIdentifiersTable, &rows, why);
+  std::vector<IdentifierRecord> table(rows);
+  if (s == Status::kOk) {
+    s = ReadTable<IdentifierRecord>(
+        kIdentifiersTable, rows,
+        [&table](uint64_t i) -> IdentifierRecord& { return table[i]; }, why);
+  }
+  if (s != Status::kOk) {
+    return s;
+  }
+  std::set<std::string> seen;
+  for (const IdentifierRecord& row : table) {
+    if (!seen.insert(row.space).second || row.next == kNoAgent) {
+      return Fail(Status::kCorrupt, why,
+                  "the table of next identifiers " +
+                      std::string(row.next == kNoAgent ? "records 0 for "
+                                                       : "names twice ") +
+                      row.space);
+    }
+    if (row.space == space) {
+      *next = row.next;
+    }
+  }
+  return Status::kOk;
+}
+
 Status CheckpointReader::FinishTable(Table* table, std::string* why) {
   for (std::size_t i = 0; i < table->children.size(); ++i) {
     for (std::size_t k = 0; k < table->children[i].size(); ++k) {

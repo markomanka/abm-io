@@ -40,6 +40,7 @@
 #include <utility>
 #include <vector>
 
+#include "abmio/network.h"
 #include "abmio/records.h"
 #include "abmio/schema.h"
 #include "abmio/status.h"
@@ -661,12 +662,74 @@ class CheckpointWriter {
         path, 1, [&copy](uint64_t) -> T& { return copy; }, why);
   }
 
+  /// Records the next identifier of `space`: "agents", with the allocator's
+  /// Peek(), or any other space the simulator keeps; WriteNetwork records a
+  /// network's two itself. Written at Close as the table "identifiers", one
+  /// row per space in the order of their names. Refused if `next` is 0 or the
+  /// space was recorded already.
+  Status SetNextIdentifier(const std::string& space, AgentId next,
+                           std::string* why);
+
+  /// Writes the network `name` (docs/INTEGRATION.md, "Structures"): `nodes`
+  /// objects of type Node as the table "structures/<name>/nodes" and
+  /// `segments` of type Segment as ".../segments", with the next identifier of
+  /// each. Node needs a field "uid" and Segment fields "uid" and "nodes", the
+  /// identifiers of its two ends, all agent identifiers. The network is
+  /// checked before anything is written, and refused, naming the row, if an
+  /// identifier is 0 or repeated, an end names no node or both ends the same
+  /// one, or a next identifier is not beyond every identifier of its kind.
+  /// `node_at(i)` and `segment_at(i)` are asked for twice each, in order:
+  /// once to check, once to write.
+  template <class Node, class Segment, class NodeAt, class SegmentAt>
+  Status WriteNetwork(const std::string& name, uint64_t nodes, NodeAt&& node_at,
+                      uint64_t segments, SegmentAt&& segment_at,
+                      AgentId next_node, AgentId next_segment,
+                      std::string* why) {
+    Status s = BeginNetwork(name, detail::SpecOf<Node>().columns,
+                            detail::SpecOf<Segment>().columns, why);
+    if (s != Status::kOk) {
+      return s;
+    }
+    NetworkCheck check;
+    check.Reserve(nodes, segments);
+    for (uint64_t i = 0; i < nodes; ++i) {
+      check.AddNode(detail::NodeUid<Node>(node_at(i)));
+    }
+    for (uint64_t i = 0; i < segments; ++i) {
+      detail::AddSegmentTo<Segment>(&check, segment_at(i));
+    }
+    std::string problem;
+    if (check.Finish(next_node, next_segment, &problem) != Status::kOk) {
+      return Refuse("structures/" + name, problem, why);
+    }
+    s = WriteTable<Node>(NetworkNodeSpace(name), nodes, node_at, why);
+    if (s == Status::kOk) {
+      s = WriteTable<Segment>(NetworkSegmentSpace(name), segments, segment_at,
+                              why);
+    }
+    if (s == Status::kOk) {
+      s = MarkNetwork(name, why);
+    }
+    if (s == Status::kOk) {
+      s = SetNextIdentifier(NetworkNodeSpace(name), next_node, why);
+    }
+    if (s == Status::kOk) {
+      s = SetNextIdentifier(NetworkSegmentSpace(name), next_segment, why);
+    }
+    return s;
+  }
+
   /// Writes the schema of everything written and closes the file.
   Status Close(std::string* why);
 
  private:
   struct Impl;
   struct Table;
+  Status BeginNetwork(const std::string& name,
+                      const std::vector<FieldDescription>& node_columns,
+                      const std::vector<FieldDescription>& segment_columns,
+                      std::string* why);
+  Status MarkNetwork(const std::string& name, std::string* why);
   Status BeginTable(const std::string& path, const detail::TableSpec& spec,
                     uint64_t rows, Table** table, std::string* why);
   Status CreateTable(const std::string& path, const detail::TableSpec& spec,
@@ -690,6 +753,9 @@ constexpr uint32_t kCheckpointFormat = 1;
 constexpr const char* kSimulationRecord = "records/abmio.Simulation";
 constexpr const char* kComponentsTable = "components";
 constexpr const char* kLineageTable = "lineage";
+constexpr const char* kIdentifiersTable = "identifiers";
+/// The space of agents' identifiers in the table of next identifiers.
+constexpr const char* kAgentSpace = "agents";
 
 /// The components whose changes the caller accepts for a resume, by name, and
 /// who accepts them and why (docs/RATIONALE.md, entry 11).
@@ -788,6 +854,72 @@ class CheckpointReader {
         path, 1, [record](uint64_t) -> T& { return *record; }, why);
   }
 
+  /// The next identifier the file records for `space` ("agents", or a
+  /// network's, abmio/network.h), or 0 if it records none, as no file written
+  /// before 0.5 does. A table of next identifiers naming a space twice, or
+  /// recording 0, is refused.
+  Status NextIdentifier(const std::string& space, AgentId* next,
+                        std::string* why);
+
+  /// The number of nodes and of segments of the network `name`, after
+  /// checking that the file holds one by that name and that its tables match
+  /// Node and Segment; the counts to make room for before ReadNetwork.
+  template <class Node, class Segment>
+  Status NetworkRows(const std::string& name, uint64_t* nodes,
+                     uint64_t* segments, std::string* why) {
+    Status s = IsNetwork(name, why);
+    if (s == Status::kOk) {
+      s = Rows<Node>(NetworkNodeSpace(name), nodes, why);
+    }
+    if (s == Status::kOk) {
+      s = Rows<Segment>(NetworkSegmentSpace(name), segments, why);
+    }
+    return s;
+  }
+
+  /// Reads the network `name` into `nodes` objects of type Node and
+  /// `segments` of type Segment, then checks it as WriteNetwork does, against
+  /// the next identifiers the file records for it; a file that fails is
+  /// refused with the row named, and what was read must not be used.
+  /// `node_at(i)` and `segment_at(i)` are asked for twice each, in order: once
+  /// to read, once to check.
+  template <class Node, class Segment, class NodeAt, class SegmentAt>
+  Status ReadNetwork(const std::string& name, uint64_t nodes, NodeAt&& node_at,
+                     uint64_t segments, SegmentAt&& segment_at,
+                     std::string* why) {
+    Status s = IsNetwork(name, why);
+    if (s == Status::kOk) {
+      s = ReadTable<Node>(NetworkNodeSpace(name), nodes, node_at, why);
+    }
+    if (s == Status::kOk) {
+      s = ReadTable<Segment>(NetworkSegmentSpace(name), segments, segment_at,
+                             why);
+    }
+    AgentId next_node = 0, next_segment = 0;
+    if (s == Status::kOk) {
+      s = NextIdentifier(NetworkNodeSpace(name), &next_node, why);
+    }
+    if (s == Status::kOk) {
+      s = NextIdentifier(NetworkSegmentSpace(name), &next_segment, why);
+    }
+    if (s != Status::kOk) {
+      return s;
+    }
+    NetworkCheck check;
+    check.Reserve(nodes, segments);
+    for (uint64_t i = 0; i < nodes; ++i) {
+      check.AddNode(detail::NodeUid<Node>(node_at(i)));
+    }
+    for (uint64_t i = 0; i < segments; ++i) {
+      detail::AddSegmentTo<Segment>(&check, segment_at(i));
+    }
+    std::string problem;
+    if (check.Finish(next_node, next_segment, &problem) != Status::kOk) {
+      return Malformed(name, problem, why);
+    }
+    return Status::kOk;
+  }
+
   /// The strict resume's check of dependencies (docs/INTEGRATION.md,
   /// "Provenance"): compares the components the checkpoint records with
   /// `now`. Every difference that affects results and is not accepted by name
@@ -803,6 +935,9 @@ class CheckpointReader {
  private:
   struct Impl;
   struct Table;
+  Status IsNetwork(const std::string& name, std::string* why);
+  Status Malformed(const std::string& name, const std::string& problem,
+                   std::string* why);
   Status BeginTable(const std::string& path, const detail::TableSpec& spec,
                     Table** table, std::string* why);
   Status OpenTable(const std::string& path, const detail::TableSpec& spec,

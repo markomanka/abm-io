@@ -14,6 +14,14 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
   on a grid (F), as a structure kind (N3) and as agents with an edge table (N1) through abm-io's own writer.
   It checks exact read-back and resume, and measures bytes, identity, partitions, local queries and what F
   loses; `matrix_mock --quick` runs as the test `matrix_mock.smoke`.
+- **Networks in checkpoints** (decision 18; `INTEGRATION.md`, *Structures*): `/structures/<name>` with tables
+  `nodes` and `segments`, written by `CheckpointWriter::WriteNetwork` and read by
+  `CheckpointReader::ReadNetwork` and `NetworkRows`, both refusing a malformed network with the row named
+  (`abmio/network.h`).
+- **The next identifier of every space**, in a table `/identifiers` of the new type `abmio.Identifiers`:
+  `CheckpointWriter::SetNextIdentifier`, `CheckpointReader::NextIdentifier`, and `FirstAfterRestart` in
+  `abmio/schema.h`. A restart no longer reissues the identifier of the newest agent or segment if it was
+  removed before the checkpoint; files without the table keep the old rule for agents.
 - `bench/matrix_mock/identifier_columns.py`, which recompresses the mock's identifier columns with a byte
   shuffle, a delta or both before LZ4, and times the shuffle.
 
@@ -30,6 +38,10 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Decisions
 
+18 is decided: networks are a structure kind with identifiers kept for life, checked on writing and
+reading, and every space of identifiers records its next one; how networks cross processes waits for the
+exchange.
+
 17 is decided: columns of identifiers are shuffled before LZ4, by HDF5's own filter; a delta, and the
 shuffle on every column, were measured and rejected.
 
@@ -44,6 +56,8 @@ shuffle on every column, were measured and rejected.
 - *Identifier columns: a byte shuffle before LZ4* in `docs/FINDINGS.md`: the shuffle took identifier columns
   from 4 bytes a row to 0.07–0.26 in identifier order and 2.6 in spatial order, and made writing and reading
   faster; N3 now costs 0–3 % more than N1 a segment, not 11–44 %.
+- The matrix mock now writes and reads N3 through `WriteNetwork` and `ReadNetwork`; their checks cost about
+  0.15 µs a row in the sandbox.
 - *Small tables took whole chunks* in `docs/FINDINGS.md`: the records every checkpoint holds took 3.2–15.3 MB
   of mostly empty chunks, and take 58 kB with the fix.
 

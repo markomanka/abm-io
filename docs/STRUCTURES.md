@@ -51,7 +51,8 @@ The licence of each tool other than those marked is to be checked before any con
 
 ## The matrix is environment, not agents
 
-Decided on 12 December 2026 (decision 16 of [RATIONALE.md](RATIONALE.md)); how it is represented is not.
+Decided on 12 December 2026 (decision 16 of [RATIONALE.md](RATIONALE.md)); how it is represented was
+decided on 13 December (decision 18): F, N3 or both, at the model's choice.
 
 **Not agents.** A segment of matrix has no behaviour of its own: the matrix guides migration and
 exploration, shapes diffusion and skews deposition by being boundary and context, not by acting. Making
@@ -110,44 +111,47 @@ the results are in [FINDINGS.md](FINDINGS.md), *The matrix as fields, as a netwo
 Two things the mock cannot decide: whether cells remodel the matrix in a given model, which is a
 modelling question, and the cost of neighbour search inside a simulator, which is measured there.
 
-## A proposed layout, from the mock run
+## The layout of a network, decided
 
-Proposed on 13 December 2026, for a decision; nothing here is in `INTEGRATION.md` yet. It rests on the mock
-run's results and on what abm-io's writer already does: the mock wrote N3 with the existing table writer,
-unchanged, so N3 in a file needs a place, a kind and checks, not a new container.
+Proposed on 13 December 2026 from the mock run, and decided the same day (entry 18 of
+[RATIONALE.md](RATIONALE.md)); specified in `INTEGRATION.md`, *Structures*, and implemented by
+`CheckpointWriter::WriteNetwork` and `CheckpointReader::ReadNetwork`. N3 needed a place, a kind and
+checks, not a new container: the mock wrote it with the existing table writer.
 
 ```
-/structures/<name>/nodes/uid, /position, <attributes>          one row per node
-/structures/<name>/segments/uid, /nodes, <attributes>          one row per segment; nodes is n × 2 node identifiers
-/records/<name>/next_node, /next_segment                       the next identifiers
-/environment/<name>                                            F, as a continuum field (density, orientation tensor)
+/structures/<name>               attribute abmio_structure = network
+/structures/<name>/nodes/uid, /<field>                 one row per node
+/structures/<name>/segments/uid, /nodes, /<field>      one row per segment; nodes is n × 2 node identifiers
+/identifiers                     space, next: a row per space, two of them each network's
+/environment/<name>              F, as a continuum field (density, orientation tensor)
 ```
 
 - **N3 for a network, F for a field, both allowed in one file.** F kept bulk alignment exactly and lost the
   single fibre, the components and the percolation: a fibre network stopped spanning with 35–40 % of its
   segments cut while F still spanned at 95 %. Which a model needs is its own choice; the file holds either.
-- **Each segment keeps an identifier.** It costs 8 bytes uncompressed and 3 to 4.6 compressed, 10–48 % of
-  a segment's row. Without it, N1's edge table could not tell about a thousand re-joined pairs in a run of
-  10⁶ segments from the segments cut before them, and a simulator with segment identifiers in memory would
-  reissue all of them on every restore. N1 stays what `INTEGRATION.md` already allows, not the layout for
-  networks.
+- **Each segment keeps an identifier.** Under LZ4 alone it cost 3 to 4.6 bytes compressed, 10–48 % of a
+  segment's row; with identifier columns shuffled before LZ4 (entry 17), a byte or less, and N3 costs
+  0–3 % more than N1 a segment. Without it, N1's edge table could not tell about a thousand re-joined pairs
+  in a run of 10⁶ segments from the segments cut before them, and a simulator with segment identifiers in
+  memory would reissue all of them on every restore. N1 stays what `INTEGRATION.md` already allows, not the
+  layout for networks.
 - **Endpoints as node identifiers**, as references are everywhere else in the format, so that a row means
   the same after any cut.
-- **The next identifiers as a record.** The mock never needed them, but the rule of one past the largest
-  identifier would reissue the identifier of whatever was newest and removed before the checkpoint; one
-  row closes that. Whether the same applies to agents is a question for `INTEGRATION.md`.
-- **Rows in identifier order.** Spatial order cost 1–9 % more bytes and cut the chunks one subdomain of 64
-  reads from 99 % to 16–27 % of a fibre network's segment table. That matters only if each process rebuilds
-  N3 from a shared file, which is still open below; until then the smaller and simpler order.
-- **Malformed is refused**, like everything else: an endpoint that names no node, an identifier repeated,
-  a next identifier not beyond every identifier in the file.
+- **The next identifiers in one table, `/identifiers`, not in a record per network.** Proposed as a record
+  under `/records/<name>`; changed when deciding, because records are named by type and a network by the
+  model, and because agents needed the same row: the rule of one past the largest identifier would reissue
+  the identifier of whatever was newest and removed before the checkpoint, for agents as for segments. One
+  table with a row per space covers agents and any number of networks.
+- **Rows in identifier order** where the simulator can give it. Spatial order cost 1–9 % more bytes under
+  LZ4 alone and 40–99 % with identifier columns shuffled, and cut the chunks one subdomain of 64 reads from
+  99 % to 16–27 % of a fibre network's segment table. That matters only if each process rebuilds N3 from a
+  shared file, which is still open below. The format does not impose an order.
+- **Malformed is refused**, on writing and on reading, with the row named: an identifier 0 or repeated, an
+  end that names no node or both ends at one node, a next identifier missing or not beyond every
+  identifier of its kind. Checking cost about 0.15 µs a row in the sandbox, about 55 ms each way for a
+  network of 3 × 10⁵ segments.
 - **Not in the file:** the spatial index. N3 needed one over segments (it tested five times fewer segments
   than N1's search through nodes on fibre networks), but it is the simulator's, built on restore.
-
-Measured since, on 13 December 2026: HDF5's byte shuffle before LZ4 takes the identifier columns to
-0.07–0.26 bytes a row in identifier order, so that a segment's identifier costs N3 0–3 % over N1 instead
-of 11–44 %; a delta adds little. Identifier columns are now shuffled (entry 17 of
-[RATIONALE.md](RATIONALE.md); [FINDINGS.md](FINDINGS.md), *Identifier columns: a byte shuffle before LZ4*).
 
 ## Hypotheses for storing a mesh
 
@@ -200,10 +204,8 @@ parallel in memory (FASTMath, ATPESC 2025). abm-io's files would be the file-bas
 
 ## Open questions
 
-- Whether the layout proposed above goes into `INTEGRATION.md` as it is, and with which attributes a
-  structure's group names its kind.
 - How a segment of N3 across a process boundary is owned, and whether N3 is exchanged between processes
-  at all or rebuilt from a shared file.
+  at all or rebuilt from a shared file: decided with the exchange, in 0.5.0.
 - Whether a mesh is ever changed by a simulation that abm-io serves, which decides whether M1 is needed at
   all.
 - Which tool first gets a converter. pyLatticeDSO is the cheapest to try, since its design module installs

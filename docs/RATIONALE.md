@@ -456,10 +456,10 @@ acting itself, and agents for its segments would multiply what a simulator sched
 It is treated as environment, as diffusion grids are: read and written by agents, updated by operations of
 its own, with identities that survive a resume where cells change it.
 
-**Open:** whether a given matrix is represented as fields on a grid (F), as a discrete network that is not
-agents (N3), or both together, which is allowed. A mock run is to measure the cost of each (bytes,
-identity stability, partition cuts, local queries, and what a field loses of a network); the choice per
-model remains a modelling decision.
+**Then open, decided on 13 December 2026 (entry 18):** whether a given matrix is represented as fields on a
+grid (F), as a discrete network that is not agents (N3), or both together, which is allowed. A mock run
+measured the cost of each (bytes, identity stability, partition cuts, local queries, and what a field
+loses of a network); the choice per model remains a modelling decision.
 
 **Rejected:** segments as agents (N2), the choice PhysiMeSS made for fibres, for the reason above.
 
@@ -490,6 +490,39 @@ the shuffle on every column, which enlarged a column of few distinct values by u
 
 **What would change our mind.** A real model's agent tables on which the shuffle loses; or a reader in use
 that cannot apply HDF5's own filters, which no HDF5 build known to us lacks.
+
+## 18. Networks are a structure kind, and every space of identifiers records its next
+
+**Decided** on 13 December 2026, from the mock run in [FINDINGS.md](FINDINGS.md) (*The matrix as fields,
+as a network, or as agents*; *Identifier columns*) and the layout proposed in [STRUCTURES.md](STRUCTURES.md).
+
+**Decided:** a checkpoint may hold networks, `/structures/<name>` with tables `nodes` and `segments`, each
+row with an identifier kept for life and each segment's ends as node identifiers; F, a continuum field,
+stays where fields are, and a model may use either or both. A network is checked when written and when
+read, and refused, row named, when malformed. Every space of identifiers, agents and each network's nodes
+and segments, records its next identifier in one table, `/identifiers`; a restart starts there rather than
+one past the largest identifier left in the file. Files without the table, written before 0.5, keep the
+old rule for agents.
+
+**Why.** Identity: N1, nodes as agents and segments as an edge table, cannot tell a re-joined pair from
+the segment cut before it, and in the mock about a thousand such pairs arose in 10⁶ segments. Cost: with
+identifier columns shuffled (entry 17), N3 costs 0–3 % more than N1 a segment. The next identifier: the
+old rule reissues the identifier of the newest object if it was removed before the checkpoint, which a
+lineage, a reference held elsewhere or an analysis joining steps would then confuse with a new one; the
+mock never hit it, but nothing in a simulation prevents it, for agents any more than for segments. One
+table rather than a record per network, as first proposed, because records are named by type while a
+network is named by its model, and because the agents needed the same row.
+
+**Open:** how a network is divided among processes, and whether it is exchanged or rebuilt from a shared
+file, decided with the exchange in 0.5.0; meshes (M1, M2 in STRUCTURES.md); whether the agents' row
+becomes required rather than recommended, once a simulator writes it.
+
+**Rejected:** N1 as the layout for networks, which stays what relations already allow; the spatial index
+in the file, which belongs to the simulator; segments as agents (N2, entry 16).
+
+**What would change our mind.** A model whose segments need no identity across a restart, for which N1's
+2–3 % fewer bytes would be worth having as a declared option; or a simulator for which checking a network
+on every read and write costs more than the checkpoint can carry.
 
 ---
 

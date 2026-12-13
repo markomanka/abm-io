@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <set>
 #include <vector>
 
@@ -187,6 +188,7 @@ struct CheckpointWriter::Impl {
   std::set<TypeId> described;
   std::set<std::string> paths;
   std::vector<std::unique_ptr<Table>> tables;
+  std::map<std::string, AgentId> next_identifiers;  // written at Close
 };
 
 CheckpointWriter::CheckpointWriter() : impl_(new Impl) {}
@@ -223,6 +225,49 @@ uint64_t CheckpointWriter::chunk_rows() const {
 Status CheckpointWriter::Refuse(const std::string& path,
                                 const std::string& problem, std::string* why) {
   return Fail(Status::kBadSchema, why, "cannot write " + path + ": " + problem);
+}
+
+Status CheckpointWriter::SetNextIdentifier(const std::string& space,
+                                           AgentId next, std::string* why) {
+  if (space.empty() || next == kNoAgent) {
+    return Fail(Status::kBadSchema, why,
+                "a next identifier needs a space and a value above 0");
+  }
+  if (!impl_->next_identifiers.emplace(space, next).second) {
+    return Fail(Status::kBadSchema, why,
+                "the next identifier of " + space + " was already recorded");
+  }
+  return Status::kOk;
+}
+
+Status CheckpointWriter::BeginNetwork(
+    const std::string& name, const std::vector<FieldDescription>& node_columns,
+    const std::vector<FieldDescription>& segment_columns, std::string* why) {
+  if (!impl_->file.ok()) {
+    return Fail(Status::kIo, why, "the checkpoint is not open");
+  }
+  if (name.empty() || name.find('/') != std::string::npos) {
+    return Fail(
+        Status::kBadSchema, why,
+        "a network's name is one non-empty component, not '" + name + "'");
+  }
+  std::string problem;
+  if (CheckNetworkTypes(node_columns, segment_columns, &problem) !=
+      Status::kOk) {
+    return Refuse("structures/" + name, problem, why);
+  }
+  return Status::kOk;
+}
+
+Status CheckpointWriter::MarkNetwork(const std::string& name,
+                                     std::string* why) {
+  h5::Id group;
+  Status s =
+      h5::Group(impl_->file.get(), "structures/" + name, false, &group, why);
+  if (s != Status::kOk) {
+    return s;
+  }
+  return h5::WriteAttribute(group.get(), "abmio_structure", "network", why);
 }
 
 Status CheckpointWriter::BeginTable(const std::string& path,
@@ -462,6 +507,19 @@ Status CheckpointWriter::AppendBlock(Table* table,
 Status CheckpointWriter::Close(std::string* why) {
   if (!impl_->file.ok()) {
     return Fail(Status::kIo, why, "the checkpoint is not open");
+  }
+  // The next identifiers, one row per space, in the order of their names.
+  if (!impl_->next_identifiers.empty()) {
+    std::vector<IdentifierRecord> rows;
+    for (const auto& [space, next] : impl_->next_identifiers) {
+      rows.push_back({space, next});
+    }
+    Status s = WriteTable<IdentifierRecord>(
+        kIdentifiersTable, rows.size(),
+        [&rows](uint64_t i) -> IdentifierRecord& { return rows[i]; }, why);
+    if (s != Status::kOk) {
+      return s;
+    }
   }
   // The columns close before the file does.
   impl_->tables.clear();

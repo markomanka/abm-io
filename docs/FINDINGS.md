@@ -380,7 +380,10 @@ simple cubic lattice, 0.2488 of bonds left (Lorenz and Ziff, 1998), says it shou
 The fibre network stopped between 35 and 40 % cut, at both sizes; F still spanned at 95 %, with 11–15 %
 of its voxels empty.
 
-**6. Times, indicative.** Writing or reading any layout of a 10⁶-segment network took 0.04–0.3 s.
+**6. Times, indicative.** Writing or reading any layout of a 10⁶-segment network took 0.04–0.3 s. Since
+decision 18 the mock writes and reads N3 through `WriteNetwork` and `ReadNetwork`, which check the network
+each way; on 13 December 2026 in the sandbox that added about 55 ms to writing and to reading a network of
+3 × 10⁵ segments, about 0.15 µs a row (N3 with LZ4: 24–40 ms → 78–108 ms to write, 15–19 → 68–94 to read).
 
 **What this decides and what not.** F and N3 answer different questions, as `STRUCTURES.md` supposed,
 and the numbers say where: F keeps density and bulk alignment for little and constant space, and cannot
