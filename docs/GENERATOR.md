@@ -82,14 +82,27 @@ member's shape through `ShapeOf` in `abmio/schema.h`: arithmetic types, fixed ar
 `std::unordered_map` from integer keys to scalars or fixed arrays are known.
 
 A simulator's own types are declared once, in its adapter, by specialising `abmio::FieldTraits`. For
-BioDynaMo:
+BioDynaMo they are in `abmio/biodynamo.h`, installed with abm-io and included after BioDynaMo's headers:
 
 | Type | Declared as |
 | --- | --- |
 | `Real3` (`MathArray<real_t, 3>`) | an array of three floating-point elements |
-| `AgentUid` | a reference to an agent, as a 64-bit agent identifier |
-| `AgentPointer<T>` | a reference to an agent, as a 64-bit agent identifier |
+| `AgentUid` | a reference to an agent, as a 64-bit agent identifier: index low, reuse counter high, as BioDynaMo converts it; null is all ones |
+| `AgentPointer<T>` | a reference to an agent, as the identifier of the agent it points to; null as the null identifier |
 | `InlineVector<Behavior*, N>` | a polymorphic list of behaviours, with `Size`, `At` and `Append` |
+| `DiffusionGrid*` | a 32-bit integer, the grid's continuum identifier; null as -1. Not a reference: grids are not agents |
+| `boost::numeric::ublas::vector<T>` | a variable number of elements, with `Size`, `At` and `Resize` (with `USE_BOOST`) |
+
+A `std::vector` of such a scalar, as `NeuronSoma::daughters_` (`std::vector<AgentPointer<NeuriteElement>>`)
+is, needs nothing more: the library stores it as a variable number of the scalar's stored elements, here agent
+identifiers.
+
+A declared scalar is read and written either through `At`, or through `Load` and `Store` when it is stored
+converted, as references and the grid pointer are. Two of BioDynaMo's look objects up on `Store`: an
+`AgentPointer` in BioDynaMo's direct mode resolves its agent, and a `DiffusionGrid*` its grid, both through
+the active simulation, so on restore the agents and grids they name must exist first, the grids under the
+identifiers they had when written. Both look up only when the stored value differs from the member's, so
+writing a checkpoint looks nothing up. Ordering the restore is the fork's runtime glue (decision 15).
 
 The base of a polymorphic list also needs the concrete types that may appear in it, as `using Subtypes =
 std::tuple<…>` in its specialisation. `abm-gen` writes it for every described type from which a class
@@ -178,8 +191,8 @@ above. Seven do not, and an eighth needs a check; how each is handled was decide
 | --- | --- | --- |
 | `GeneRegulation::first_derivatives_`, `RegulatoryNetwork::rhs_`, `jacob_`, `out_` | the model's equations, as `std::function` | omitted (side file); the behaviour is to store a name per function, and the model registers its functions by name before restoring |
 | `Secretion::mode_`, `RegulatoryNetwork::method_` | enumerations | stored as the underlying integer, with the enumerator names that `abm-gen` reads from the header, so that a reordered enumeration is caught on resume. `abm-gen` writes `abmio::EnumTraits` for `bdm::InteractionMode` and `bdm::ODE_solver` |
-| `Chemotaxis::dgrid_`, `Secretion::dgrid_` | a pointer to a diffusion grid | stored as the grid's substance identifier, with a table of identifiers and substance names once per checkpoint; the adapter looks the grid up on restore |
-| `RegulatoryNetwork::current_species_`, `previous_species_` | Boost uBLAS vectors | the adapter's `FieldTraits`, as variable-size arrays; see below |
+| `Chemotaxis::dgrid_`, `Secretion::dgrid_` | a pointer to a diffusion grid | stored as the grid's continuum identifier (`abmio/biodynamo.h`), with a table of identifiers and substance names once per checkpoint (the fork's glue); looked up through the resource manager on restore |
+| `RegulatoryNetwork::current_species_`, `previous_species_` | Boost uBLAS vectors | the adapter's `FieldTraits`, as variable-size arrays (`abmio/biodynamo.h`); see below |
 | `NeuronSoma::daughters_coord_` | `std::unordered_map<AgentUid, Real3>` | a map in the library (#86): keys and values with offsets, sorted by key so that files stay identical in bytes; the soma only looks entries up, so the order does not matter on restore. Its key and value need nothing beyond the adapter's types above |
 | `Agent::box_idx_` | the agent's box in the process's grid | to be checked: every environment update sets it from the position, so it is probably transient, and it must never travel to another process |
 
@@ -210,8 +223,10 @@ restore test live in the fork (decision 15 of [RATIONALE.md](RATIONALE.md)).
   `tests/generator/biodynamo/expected.txt`, and compiles it against the fork's headers, syntax only
   (`tests/generator/biodynamo/compile_check.cc`), once with the fork's declaration of `abmio::TypeTraits`
   first and once with abm-io's: this fails if the fork stops befriending a described class or if the two
-  declarations differ. It does not yet instantiate the visit functions, which needs the adapter's
-  `FieldTraits` for BioDynaMo's types.
+  declarations differ. With `abmio/biodynamo.h` it also writes and reads a checkpoint table of each agent
+  class, which instantiates every visit function and every behaviour in the list: a member whose type has
+  no shape fails there. That is how `NeuronSoma::daughters_`, a vector of agent pointers, was found to
+  need the library's vectors of declared scalars (13 December 2026).
   Moving the pin means regenerating that file (`scripts/abm-gen-biodynamo.sh BDM_DIR OUT`) and checking the
   difference by hand.
 - **Later, against a built BioDynaMo:** the generated header must compile there, and the classes in its

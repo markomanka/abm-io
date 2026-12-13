@@ -94,7 +94,9 @@ single function. There is no virtual call per field, and the compiler can inline
 
 A simulator's own member types, such as BioDynaMo's `Real3` or `AgentPointer`, are declared once in its
 adapter by specialising `abmio::FieldTraits`; descriptions and data visitors then handle them like built-in
-types.
+types. A scalar may be stored converted, through `Load` and `Store`, as a pointer to a diffusion grid is
+stored as the grid's identifier, and a `std::vector` of a declared scalar is a variable-size array of its
+stored elements, as a list of agent pointers is a list of agent identifiers.
 
 ### References and polymorphism
 

@@ -70,10 +70,12 @@ class PerElement {
   template <class M>
   void VisitDeclared(M& member) {
     using Traits = FieldTraits<M>;
-    if constexpr (IsFieldReference<M>::value) {
-      uint64_t id = Traits::Load(member);
-      v_(id);
-      Traits::Store(member, id);
+    if constexpr (IsFieldReference<M>::value || HasFieldLoad<M>::value) {
+      static_assert(Traits::kKind == Kind::kScalar,
+                    "FieldTraits: Load and Store are for scalars");
+      typename Traits::Element value = Traits::Load(member);
+      v_(value);
+      Traits::Store(member, value);
     } else if constexpr (Traits::kKind == Kind::kScalar) {
       v_(Traits::At(member, 0));
     } else if constexpr (Traits::kKind == Kind::kArray) {

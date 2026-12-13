@@ -269,23 +269,28 @@ struct EnumTraits;
 
 // Customisation point for a simulator's own member types (docs/GENERATOR.md),
 // specialised once per simulator in its adapter. A specialisation provides:
-//   static constexpr Kind kKind;          // kScalar, kArray, kVector or
-//   kPolymorphicList using Element = ...;                  // an arithmetic
-//   element type; for
-//                                         // kPolymorphicList, the described
-//                                         base type
-//   static constexpr uint32_t kCount;     // kArray only: the number of
-//   elements static constexpr bool kReference;     // optional, kScalar only:
-//   an agent identifier
-// and, for data visitors such as the exchange:
-//   static Element& At(M& m, std::size_t i);           // kScalar, kArray and
-//                                                      // kVector
-//   static std::size_t Size(const M& m);               // kVector only
-//   static uint64_t Load(const M& m);                  // references, instead
-//   of At static void Store(M& m, uint64_t id);              // references;
-//   Store(m, Load(m))
-//                                                      // must leave m
-//                                                      unchanged
+//
+// - kKind: kScalar, kArray, kVector or kPolymorphicList;
+// - Element: an arithmetic type, or for kPolymorphicList the described base
+//   type;
+// - kCount, for kArray: the number of elements;
+// - kReference, optional, for kScalar: true for an agent identifier, whose
+//   Element is uint64_t.
+//
+// and, for the visitors that read and write data:
+//
+// - Element& At(M&, std::size_t): for kArray and kVector, and for kScalar
+//   unless Load is given;
+// - std::size_t Size(const M&) and void Resize(M&, std::size_t): for kVector;
+// - Element Load(const M&) and void Store(M&, Element): for kScalar instead of
+//   At, required for references and allowed for any scalar stored converted,
+//   such as a pointer stored as an identifier; Store(m, Load(m)) must leave
+//   m unchanged;
+// - std::size_t Size(const M&), Element* At(M&, std::size_t) and
+//   void Append(M&, Element*), which takes the object over: for
+//   kPolymorphicList (abmio/visit.h).
+//
+// A std::vector of a declared scalar is a kVector of its stored elements.
 template <class M>
 struct FieldTraits;
 
@@ -308,6 +313,15 @@ struct IsFieldReference : std::false_type {};
 template <class M>
 struct IsFieldReference<M, std::void_t<decltype(FieldTraits<M>::kReference)>>
     : std::bool_constant<FieldTraits<M>::kReference> {};
+
+// Whether a declared scalar is read and written through Load and Store, as
+// references are and as any scalar stored converted may be, rather than At.
+template <class M, class = void>
+struct HasFieldLoad : std::false_type {};
+template <class M>
+struct HasFieldLoad<
+    M, std::void_t<decltype(FieldTraits<M>::Load(std::declval<const M&>()))>>
+    : std::true_type {};
 
 template <class T, class = void>
 struct HasExplicitId : std::false_type {};
@@ -463,6 +477,18 @@ FieldDescription ShapeOfMap() {
   return d;
 }
 
+// Whether E is a simulator's own scalar type, declared with FieldTraits: an
+// agent identifier or pointer, or a scalar stored converted.
+template <class E>
+constexpr bool IsDeclaredScalar() {
+  if constexpr (HasFieldTraits<E>::value) {
+    return FieldTraits<E>::kKind == Kind::kScalar &&
+           kIsElement<typename FieldTraits<E>::Element>;
+  } else {
+    return false;
+  }
+}
+
 template <class M>
 FieldDescription ShapeOfContainer() {
   FieldDescription d;
@@ -474,6 +500,15 @@ FieldDescription ShapeOfContainer() {
                        kIsElement<typename M::value_type>) {
     d.kind = Kind::kVector;
     d.element = ElementOf<typename M::value_type>();
+    d.count = 0;
+  } else if constexpr (IsStdVector<M>::value &&
+                       IsDeclaredScalar<typename M::value_type>()) {
+    // Such as a list of pointers to agents: their identifiers.
+    using E = typename M::value_type;
+    d.kind = Kind::kVector;
+    d.element = IsFieldReference<E>::value
+                    ? ElementType::kAgentId
+                    : ElementOf<typename FieldTraits<E>::Element>();
     d.count = 0;
   } else if constexpr (IsStdVector<M>::value &&
                        IsDescribed<typename Unpointer<
@@ -488,8 +523,8 @@ FieldDescription ShapeOfContainer() {
         sizeof(M) == 0,
         "abm-io cannot describe this member type: use an arithmetic type, a "
         "fixed array, std::array, std::vector, std::string, a described type, "
-        "a std::vector of pointers to a described type, or a std::map or "
-        "std::unordered_map");
+        "a std::vector of pointers to a described type or of a scalar declared "
+        "with FieldTraits, or a std::map or std::unordered_map");
   }
   return d;
 }
