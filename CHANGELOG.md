@@ -5,6 +5,25 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 [docs/FINDINGS.md](docs/FINDINGS.md). The plan for the numbers themselves is in
 [docs/VERSIONS.md](docs/VERSIONS.md).
 
+## Unreleased
+
+### Added
+
+- The mock run of `docs/STRUCTURES.md` (#110): `bench/matrix_mock/`, a lattice and a random fibre network of
+  3 × 10⁵ to 10⁶ segments remodelled by cuts, deposits and cross-links, written after every round as fields
+  on a grid (F), as a structure kind (N3) and as agents with an edge table (N1) through abm-io's own writer.
+  It checks exact read-back and resume, and measures bytes, identity, partitions, local queries and what F
+  loses; `matrix_mock --quick` runs as the test `matrix_mock.smoke`.
+
+### Measurements
+
+- *The matrix as fields, as a network, or as agents* in `docs/FINDINGS.md`: every layout restores bit for bit
+  and a resume matches the uninterrupted run; N3 costs 14–34 bytes a segment compressed, 3 to 4.6 more than
+  N1, for segment identities N1 cannot keep; 64 subdomains cut 4–7 % of segments; on fibre networks N1's
+  query through nodes tests 5.4 times as many segments as N3's own index; F keeps bulk alignment exactly and
+  still spans the box with 95 % of the fibres cut, where the network stopped at 35–40 %. A layout proposed
+  from them is in `docs/STRUCTURES.md`.
+
 ## 0.4.0 — 13 December 2026
 
 DOI [10.5281/zenodo.25151711](https://doi.org/10.5281/zenodo.25151711).
