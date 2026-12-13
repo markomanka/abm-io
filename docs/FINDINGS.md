@@ -271,6 +271,129 @@ runner (`ubuntu-24.04`): indicative, not a measurement on a dedicated machine. A
 So VeloC can carry abm-io's files for a user who already runs it, and restores them exactly; it does not
 provide the write-behind that experiment 3 is about, nor the durability that RATIONALE.md entry 10 requires.
 
+## The matrix as fields, as a network, or as agents: the mock run
+
+The mock run that [STRUCTURES.md](STRUCTURES.md) planned (#110), run on 13 December 2026 with
+`bench/matrix_mock/matrix_mock.cc`, without a simulator, on a shared sandbox (Ubuntu 24.04, HDF5 1.10.10,
+GCC 13, two cores): bytes and counts are what it measures, times are indicative only. Every layout is
+written through abm-io's own `CheckpointWriter`, chunks of 16,384 rows, and read back through
+`CheckpointReader`.
+
+**What ran.** Two matrices. A *lattice*: simple cubic struts of 10 µm, radius 1 µm, 48³ nodes (324,864
+segments) and 70³ (1,014,300). A *fibre network*: straight fibres of 40 µm, radius 0.2–0.5 µm, directions
+drawn as an isotropic unit vector plus one along z and normalised (global order parameter 0.23), clipped to
+the box, with a cross-link wherever two fibres pass within 1 µm, and each fibre cut into segments at its
+cross-links: 23,000 fibres in a 190 µm box (290,243 segments) and 76,000 in a 283 µm box (1,003,678).
+Then eight rounds of remodelling at 64 sites that move 5 µm a round, each round 2 % as many operations as
+there were segments, each within 15 µm of a site: half are cuts (the nearest segment within 5 µm), 30 %
+deposits (an 8 µm segment along the site's axis, each end joined to the nearest node within 3 µm), 20 %
+cross-links (two nodes within 3 µm not yet joined); a node left with no segment is removed. After every
+round the network is written as **N3** (a node table and a segment table, each row with its own
+identifier, endpoints as node identifiers, the next identifiers as a record) in identifier order and in
+spatial order (Morton order of nodes and of segment midpoints), as **N1** (nodes as an agent type, segments
+as an edge table without identifiers of their own), and as **F** (per 10 µm voxel, length density and the
+length-weighted orientation tensor, six components, derived from the network). Random numbers come from
+SplitMix64 and exactly rounded arithmetic, so the same options give the same networks everywhere.
+`matrix_mock --quick` runs as a test (`matrix_mock.smoke`); `--large` gives the 10⁶ runs.
+
+**1. Exactness and identity hold, for every layout.** Every file, compressed or not, read back bit for bit
+after every round, at both sizes, and `h5py` with `hdf5plugin` reads them all. No segment of N3 changed its
+two nodes under the same identifier. A resume from round 4, continued to round 8, gave the uninterrupted
+run's network bit for bit, whether the next identifiers came from the record or from the largest
+identifier in the file (the rule of `INTEGRATION.md`). Through N1, 121 and 154 new segments (lattice,
+fibres; 968 and 981 at 10⁶) joined two nodes that a cut segment had joined, and an edge table cannot tell
+them from the old one; a simulator that keeps an identifier per segment in memory would have to reissue
+all of them on every restore from N1.
+
+**2. Bytes.** At round 0, then how they grew over eight rounds:
+
+| | Lattice, 3.2 × 10⁵ | Fibres, 2.9 × 10⁵ | Lattice, 10⁶ | Fibres, 10⁶ |
+| --- | --- | --- | --- | --- |
+| N3, LZ4, bytes per segment | 13.9 | 34.1 | 14.1 | 34.0 |
+| N1, LZ4, bytes per segment | 9.7 | 30.8 | 9.6 | 30.8 |
+| N3 over N1, LZ4 / uncompressed | +44 % / +20 % | +11 % / +16 % | +48 % / +19 % | +10 % / +15 % |
+| N3 in spatial order over identifier order, LZ4 | +2.7 % | +8.7 % | +0.9 % | +9.4 % |
+| N3, LZ4, growth over eight rounds (segments; nodes) | +12 % (+1.9 %; +13 %) | +8.8 % (+5.5 %; +9.1 %) | +16 % (+4.6 %; +16 %) | +8.9 % (+6.2 %; +9.0 %) |
+| F, h = 10 µm, LZ4, round 0 → round 8 | 0.09 → 0.43 MB | 0.40 → 0.40 MB | 0.20 → 0.71 MB | 1.38 → 1.38 MB |
+
+What N3 adds over N1 is the segment identifier: 8 bytes uncompressed, 3 to 4.6 compressed, because LZ4
+alone does little with an increasing 64-bit column (it would need a byte shuffle or a delta, not measured
+here). Bytes grow with the nodes rather than the segments: deposits add nodes off the lattice's grid, whose
+positions compress worse. F is small and its uncompressed size does not change with remodelling; it
+compresses only where the matrix is regular (the lattice before deposits), and not at all for the fibres.
+Uncompressed sizes rise in steps because HDF5 allocates whole chunks.
+
+**3. Partitions.** Segments whose two ends fall in different subdomains of a recursive coordinate
+bisection of the nodes:
+
+| Subdomains | 2 | 4 | 8 | 16 | 32 | 64 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Lattice, 3.2 × 10⁵ | 0.71 % | 1.42 % | 2.13 % | 3.55 % | 4.96 % | 6.38 % |
+| Fibres, 2.9 × 10⁵ | 0.70 % | 1.42 % | 2.51 % | 4.04 % | 5.67 % | 7.28 % |
+| Lattice, 10⁶ | 0.48 % | 0.97 % | 1.45 % | 2.44 % | 3.43 % | 4.45 % |
+| Fibres, 10⁶ | 0.48 % | 0.95 % | 1.65 % | 2.72 % | 3.76 % | 4.84 % |
+
+Remodelling changed these by less than 0.4 points. They fall with size as surface over volume does, and
+the fibres' 40 µm reach costs them little more than the lattice's 10 µm struts. For F, the voxels with a
+face neighbour in another of 64 subdomains were 34 % and 68 % of its 47³ and 19³ grids, 24 % and 50 % at
+69³ and 29³: high because the grids are small, and not comparable row for row with segments. Reading one
+subdomain of 64 from a segment table touched 33 % and 99 % of its chunks in identifier order (lattice,
+fibres), 19 % and 27 % in spatial order; at 10⁶, 29 % and 99 % against 11 % and 16 %. The lattice's
+identifier order is already spatial because it was generated in order; the fibres' is not.
+
+**4. Local queries, counted.** Segments within 10 µm of 10,000 random points (plus each segment's radius):
+
+| | Lattice, 3.2 × 10⁵ | Fibres, 2.9 × 10⁵ | Lattice, 10⁶ | Fibres, 10⁶ |
+| --- | --- | --- | --- | --- |
+| Found per query | 27.9 | 236 | 29.0 | 253 |
+| N3, own index, bins of 5 µm: tested | 125 | 915 | 130 | 996 |
+| N3, bins of 10 µm / 20 µm: tested | 262 / 470 | 1,472 / 3,100 | 272 / 490 | 1,603 / 3,409 |
+| N1, through an index of nodes: tested | 74 | 4,916 | 77 | 5,439 |
+
+N1 must search nodes within the radius plus half the longest segment: 16 µm on the lattice, where it
+tests fewer segments than N3, and 30.5 µm in the fibres, where it tests 5.4 times as many. An index of
+segments is therefore what N3 needs where segments are long and uneven, and it lives in the simulator,
+not in the file. F answers with one voxel, eight to interpolate, and no segment.
+
+**5. What F loses.** At points sampled along the network by length, *d*ᵀ*Td* measures how well the
+voxel's tensor *T* predicts the local fibre direction *d*: 1 if a voxel holds one direction, 1/3 if it is
+isotropic. Lattice and fibre values are the same at both sizes to within 0.01, and before and after
+remodelling:
+
+| Voxel | Lattice: *d*ᵀ*Td*; principal direction defined | Fibres: *d*ᵀ*Td*; principal direction from the fibre |
+| --- | --- | --- |
+| 5 µm | 0.66; at 49–50 % of points, within 1.2° | 0.50–0.51; 35° |
+| 10 µm | 0.34; at 0.2–3 % of points | 0.40; 43° |
+| 20 µm | 0.34; at 0.2–4 % of points | 0.38; 45° |
+
+A principal direction counts as defined where its eigenvalue exceeds the next by 0.1; an axis carrying no
+information would lie 57° from the fibre on average. The global order parameter was the same from F as
+from the network to four decimals in every case, as it must be, since the tensor is additive: F keeps
+bulk alignment and loses the single fibre a cell would follow. Of connectivity it keeps nothing. After
+remodelling the networks had 2,885 and 1,088 components (4,077 and 3,330 at 10⁶), the largest holding
+98.8–99.5 % of the length; F, at every voxel size, showed one cluster (17 and seven on the lattice at
+5 µm, which leaves half the voxels empty). Shortest paths in the largest component were 1.50–1.53 times
+the straight distance on the lattice and 1.27–1.41 in the fibres; F has no paths. The decisive case is
+degradation: segments cut at random, 5 % at a time, until the network's largest component no longer spans
+the box. The lattice stopped spanning between 70 and 75 % cut, where the bond percolation threshold of a
+simple cubic lattice, 0.2488 of bonds left (Lorenz and Ziff, 1998), says it should; F stopped at 90 %.
+The fibre network stopped between 35 and 40 % cut, at both sizes; F still spanned at 95 %, with 11–15 %
+of its voxels empty.
+
+**6. Times, indicative.** Writing or reading any layout of a 10⁶-segment network took 0.04–0.3 s.
+
+**What this decides and what not.** F and N3 answer different questions, as `STRUCTURES.md` supposed,
+and the numbers say where: F keeps density and bulk alignment for little and constant space, and cannot
+tell a matrix that holds together from one that has fallen apart. N3 keeps everything for 14–34 bytes a
+segment and restores exactly, its identifiers stable through every kind of remodelling. N1 saves 3–5 bytes
+a segment compressed and loses the identity of segments; on fibre networks it also needs the costlier
+query. A partition into 64 subdomains cuts 4–7 % of segments at these sizes. Two things the mock cannot
+show: what a simulator's own neighbour search costs, and whether a model needs the topology at all. One
+thing it did not exercise: the rule that a resumed run starts its identifiers one past the largest in the
+checkpoint would reissue the identifier of anything removed before the checkpoint that had been the
+newest; it never happened here, and the record of the next identifiers costs one row. The layout
+proposed from these results is in `STRUCTURES.md`.
+
 ## References
 
 1. Ntiniakou T, Osborne J, Zhao J, et al. *Open Benchmarking for Cell-Based Multiscale Models: Lessons from a
@@ -278,3 +401,6 @@ provide the write-behind that experiment 3 is about, nor the durability that RAT
 2. Breitwieser L, Hesam A, Yağlıkçı AG, Sadrosadati M, Rademakers F, Mutlu O. *TeraAgent: A Distributed
    Agent-Based Simulation Engine for Simulating Half a Trillion Agents.* arXiv:2509.24063 (2026); accepted
    for publication in IEEE Access. https://arxiv.org/abs/2509.24063
+3. Lorenz CD, Ziff RM. *Precise determination of the bond percolation thresholds and finite-size scaling
+   corrections for the sc, fcc, and bcc lattices.* Phys. Rev. E 57, 230 (1998).
+   https://doi.org/10.1103/PhysRevE.57.230

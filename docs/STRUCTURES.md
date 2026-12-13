@@ -98,7 +98,8 @@ already allows. Measured beside F and N3 so that the cost of the new kind is kno
 for the reason above. **What would bring it back:** a model in which segments behave by themselves, for
 instance a matrix component that self-assembles by rules of its own.
 
-What is to be measured rather than assumed, by a mock run without a simulator (planned, not yet run):
+What is to be measured rather than assumed, by a mock run without a simulator (run on 13 December 2026;
+the results are in [FINDINGS.md](FINDINGS.md), *The matrix as fields, as a network, or as agents*):
 
 - bytes per layout, and how they grow as remodelling accumulates;
 - whether identities stay stable through cuts, deposits and cross-links, and whether a restore is exact;
@@ -108,6 +109,43 @@ What is to be measured rather than assumed, by a mock run without a simulator (p
 
 Two things the mock cannot decide: whether cells remodel the matrix in a given model, which is a
 modelling question, and the cost of neighbour search inside a simulator, which is measured there.
+
+## A proposed layout, from the mock run
+
+Proposed on 13 December 2026, for a decision; nothing here is in `INTEGRATION.md` yet. It rests on the mock
+run's results and on what abm-io's writer already does: the mock wrote N3 with the existing table writer,
+unchanged, so N3 in a file needs a place, a kind and checks, not a new container.
+
+```
+/structures/<name>/nodes/uid, /position, <attributes>          one row per node
+/structures/<name>/segments/uid, /nodes, <attributes>          one row per segment; nodes is n × 2 node identifiers
+/records/<name>/next_node, /next_segment                       the next identifiers
+/environment/<name>                                            F, as a continuum field (density, orientation tensor)
+```
+
+- **N3 for a network, F for a field, both allowed in one file.** F kept bulk alignment exactly and lost the
+  single fibre, the components and the percolation: a fibre network stopped spanning with 35–40 % of its
+  segments cut while F still spanned at 95 %. Which a model needs is its own choice; the file holds either.
+- **Each segment keeps an identifier.** It costs 8 bytes uncompressed and 3 to 4.6 compressed, 10–48 % of
+  a segment's row. Without it, N1's edge table could not tell about a thousand re-joined pairs in a run of
+  10⁶ segments from the segments cut before them, and a simulator with segment identifiers in memory would
+  reissue all of them on every restore. N1 stays what `INTEGRATION.md` already allows, not the layout for
+  networks.
+- **Endpoints as node identifiers**, as references are everywhere else in the format, so that a row means
+  the same after any cut.
+- **The next identifiers as a record.** The mock never needed them, but the rule of one past the largest
+  identifier would reissue the identifier of whatever was newest and removed before the checkpoint; one
+  row closes that. Whether the same applies to agents is a question for `INTEGRATION.md`.
+- **Rows in identifier order.** Spatial order cost 1–9 % more bytes and cut the chunks one subdomain of 64
+  reads from 99 % to 16–27 % of a fibre network's segment table. That matters only if each process rebuilds
+  N3 from a shared file, which is still open below; until then the smaller and simpler order.
+- **Malformed is refused**, like everything else: an endpoint that names no node, an identifier repeated,
+  a next identifier not beyond every identifier in the file.
+- **Not in the file:** the spatial index. N3 needed one over segments (it tested five times fewer segments
+  than N1's search through nodes on fibre networks), but it is the simulator's, built on restore.
+
+To measure before specifying, not decided by the mock: whether a byte shuffle or a delta before LZ4 takes
+the identifier columns down to a byte or two.
 
 ## Hypotheses for storing a mesh
 
@@ -160,8 +198,8 @@ parallel in memory (FASTMath, ATPESC 2025). abm-io's files would be the file-bas
 
 ## Open questions
 
-- The layout of N3 in a file, and whether F and N3 need anything beyond the mock's measurements to be
-  specified in `INTEGRATION.md`.
+- Whether the layout proposed above goes into `INTEGRATION.md` as it is, and with which attributes a
+  structure's group names its kind.
 - How a segment of N3 across a process boundary is owned, and whether N3 is exchanged between processes
   at all or rebuilt from a shared file.
 - Whether a mesh is ever changed by a simulation that abm-io serves, which decides whether M1 is needed at
