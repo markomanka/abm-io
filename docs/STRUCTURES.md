@@ -123,7 +123,7 @@ Both may be needed: M2 for a fixed domain, M1 for a structure that grows.
 
 ## What this asks of visualization files
 
-Nothing new in the format. VTKHDF, which abm-io plans to write for version 0.5.0, has types for polygonal
+Nothing new in the format. VTKHDF, which abm-io plans to write for version 0.6.0, has types for polygonal
 data and for unstructured grids besides image data; a network is polygonal data made of lines, and a mesh
 is an unstructured grid. Writing them is work for milestone 4 once a simulator has such a structure, not a
 change to the plan.
