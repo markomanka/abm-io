@@ -5,7 +5,18 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 [docs/FINDINGS.md](docs/FINDINGS.md). The plan for the numbers themselves is in
 [docs/VERSIONS.md](docs/VERSIONS.md).
 
-## Unreleased
+## 0.4.0 — 13 December 2026
+
+Checkpoints of real models, and abm-io as a package. Checkpoints now hold what BioDynaMo's classes are
+made of: enumerations with their enumerators, maps, nested records and lists of behaviours. abm-io installs
+with a CMake package, and its half of the BioDynaMo adapter is done: BioDynaMo's own types are declared
+(`abmio/biodynamo.h`), and a build step runs `abm-gen` on a model's headers with BioDynaMo's, tested on
+the fork's headers at a pinned commit. Restoring a BioDynaMo simulation still needs the fork's half, the
+runtime glue and the `cell_division` restore test.
+
+This version was planned as exchange. What arrived after 0.3.0 changed formats and interfaces, which a
+patch version may not, and the fork needed a version to ask `find_package` for; so the numbers after
+0.3.0 moved up by one, and exchange is now 0.5.0 (`docs/VERSIONS.md`).
 
 ### Added
 
@@ -39,11 +50,11 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
   differ or if a described class is not befriended. The pinned fork commit moves from `73d53c6` to
   `3dedb87`; the generated output is unchanged.
 
-- `docs/VERSIONS.md` and `docs/ROADMAP.md`: 0.7.0 aims also at Linux distribution packages through the Open
+- `docs/VERSIONS.md` and `docs/ROADMAP.md`: packaging (now 0.8.0) aims also at Linux distribution packages through the Open
   Build Service, as the BioDynaMo fork does (its issue #11), and records what such packages ask of the
   build that is not done yet: a versioned SONAME for the shared library.
 
-- Install rules and a CMake package, brought forward from 0.7.0 (part of #19): `cmake --install` puts the
+- Install rules and a CMake package, brought forward from packaging (now 0.8.0; part of #19): `cmake --install` puts the
   static library, built position-independent, and the public headers under the prefix, with
   `abmioConfig.cmake`, a version file accepting the same minor version only, and the LZ4 lookup the build
   itself uses, so that another project finds abm-io with `find_package(abmio)` and links `abmio::abmio`.
@@ -52,7 +63,7 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
   package names no path of the source or build tree, and builds and runs `tests/install` against it.
   `ABMIO_INSTALL` (on when abm-io is the top-level project) turns the rules off. Decision 15 now says that
   the BioDynaMo fork consumes abm-io this way, never as sources; `docs/VERSIONS.md` keeps conda-forge,
-  Spack and the release rules in 0.7.0.
+  Spack and the release rules in packaging.
 
 - Decisions 15 and 16 in `docs/RATIONALE.md`, of 12 December 2026: the BioDynaMo adapter (#19) is split,
   type declarations and the build step in abm-io and the runtime glue and restore test in the fork, joined
@@ -151,6 +162,29 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 14 is decided: checkpoints keep full precision, so that a restore is exact; StoredAs narrows
 visualization files only.
+
+15 is decided: the BioDynaMo adapter is split, BioDynaMo's type declarations and the build step in abm-io
+and the runtime glue and restore test in the fork, joined by an interface that changes only by pairs of
+pull requests; the fork consumes abm-io as an installed package.
+
+16 is decided in part: the matrix around cells is environment, not agents. Whether it is stored as fields
+on a grid, as a network that is not agents, or both, is left to the mock run (#110).
+
+### Measurements
+
+VeloC as the carrier of a checkpoint file (`docs/FINDINGS.md`, experiment 5 of `docs/LATENCY.md`): it
+carries abm-io's files and restores them exactly, but provides neither the write-behind that experiment 3
+is about nor the durability decision 10 requires. The other measurements are those of 0.2.0 and 0.3.0.
+
+### Known limitations
+
+- A BioDynaMo simulation cannot be restored yet: the fork's runtime glue and restore test are to come
+  (#19). `GeneRegulation` and `RegulatoryNetwork` keep their equations as functions, which are omitted
+  until each is stored by name (#87).
+- No exchange API yet (0.5.0); the contents of continuum grids are not in checkpoints (#83).
+- The shared library has no versioned SONAME (packaging, 0.8.0).
+- Resuming is strict only (#13); how parallel writers agree before the commit is not provided (#12); the
+  store relies on POSIX rename; the benchmarks still run on shared runners. All as in 0.3.0.
 
 ## 0.3.0 — 21 November 2026
 
