@@ -74,7 +74,7 @@ sums taken in a fixed order. The test is experiment 2.
    writing thread is, and restored states compared for identity. A run stopped right after a checkpoint is
    requested must still publish it, so the simulation waits for the writer at exit. It decides whether
    abm-io offers write-behind, and what its memory costs against the chunk-bounded writer.
-4. **Exchange tails.** The exchange benchmark (0.5.0) reports, per rank and per step, the 99th percentile and the
+4. **Exchange tails.** The exchange benchmark (0.6.0) reports, per rank and per step, the 99th percentile and the
    maximum of packing, transfer and unpacking, not only time per agent.
 5. **Borrow or build.** VeloC writes checkpoints to node-local storage and flushes them to external storage
    in the background, one file per process, and is packaged in Spack and E4S [6, 7]; SCR caches checkpoints

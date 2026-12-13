@@ -15,10 +15,11 @@ project: validating against a real simulator is part of what 1.0.0 means, not of
 | 0.2.0 | The model: type and field descriptions with roles, identifiers, the visitor protocol, `abm-gen`, the five record types with provenance and lineage, the LZ4 filter registered with HDF5, and the Rust decoder experiment with its proofs | 1 | released 8 November 2026 |
 | 0.3.0 | Checkpoints: the writer and the reader, the layout of `docs/INTEGRATION.md`, chunk-bounded memory, the manifest and the visibility rule, the strict resume | 2 | released 21 November 2026 |
 | 0.4.0 | Checkpoints of real models, and abm-io as a package: enumerations, maps, nested records and lists of behaviours in checkpoints; the reader's check of format and version; install rules and `find_package(abmio)`; abm-io's half of the BioDynaMo adapter, BioDynaMo's types and the `abm-gen` build step, tested on the fork's headers | 2, and 5 and 6 in part | released 13 December 2026 |
-| 0.5.0 | Exchange as a library API on the schema, with delta encoding per neighbour, behind a transport interface (#84) | 3 | next |
-| 0.6.0 | Visualization files: VTKHDF for agents and continuum fields | 4 | |
-| 0.7.0 | Adapters: the rest of BioDynaMo's (the fork's half), PhysiCell by hand, MultiCellDS in and out | 5 | |
-| 0.8.0 | Packaging: conda-forge and Spack; Linux distribution packages through the Open Build Service, as aimed for BioDynaMo ([fork issue #11](https://github.com/markomanka/biodynamo/issues/11)); and the rules a package's release follows | 6 | |
+| 0.5.0 | Structures and identifiers: networks in checkpoints, checked on writing and reading; the next identifier of every space, agents included; identifier columns shuffled before LZ4; small tables without whole chunks | 2, and the note on structures (not a milestone) | released 13 December 2026 |
+| 0.6.0 | Exchange as a library API on the schema, with delta encoding per neighbour, behind a transport interface (#84) | 3 | next |
+| 0.7.0 | Visualization files: VTKHDF for agents and continuum fields | 4 | |
+| 0.8.0 | Adapters: the rest of BioDynaMo's (the fork's half), PhysiCell by hand, MultiCellDS in and out | 5 | |
+| 0.9.0 | Packaging: conda-forge and Spack; Linux distribution packages through the Open Build Service, as aimed for BioDynaMo ([fork issue #11](https://github.com/markomanka/biodynamo/issues/11)); and the rules a package's release follows | 6 | |
 
 **Renumbered on 13 December 2026.** Until then 0.4.0 was exchange, and every version after it one lower.
 What arrived after 0.3.0 changed formats (maps, enumerators checked on resume) and interfaces (new
@@ -27,6 +28,14 @@ which finds abm-io with `find_package(abmio)`, needed a version number that tell
 So 0.4.0 was released for what had arrived, and the plan moved up by one. Milestones keep their numbers
 (`docs/ROADMAP.md`); versions and milestones no longer correspond one to one.
 
+**Renumbered again on 13 December 2026, in the evening.** What arrived after 0.4.0 again changed the format
+(`/identifiers`, `/structures`) and the interface (`WriteNetwork`, `SetNextIdentifier`), which a patch
+version may not; and the fork, writing the agents' next identifier in its restore glue, was told it could
+ask for tag `v0.5.0` before that tag existed, when 0.5.0 was still exchange. Pinning a commit instead
+would have had `find_package(abmio 0.4)` accept a build that was not 0.4.0. So 0.5.0 was released for
+what had arrived, and the plan moved up by one again: exchange is 0.6.0, visualization 0.7.0, adapters
+0.8.0, packaging 0.9.0.
+
 Install rules and the CMake package (`find_package(abmio)`) were planned for packaging and arrived after
 0.3.0, on 12 December 2026, because the BioDynaMo fork consumes abm-io as an installed package rather than
 as sources (`docs/RATIONALE.md`, decision 15).
@@ -34,7 +43,7 @@ as sources (`docs/RATIONALE.md`, decision 15).
 Distribution packages ask more of the build than `find_package` does. What stands on 12 December 2026:
 the build downloads nothing and needs GoogleTest only for the tests, as an offline package build requires;
 `-DBUILD_SHARED_LIBS=ON` builds, installs and links, but the library carries no versioned SONAME yet, which
-distributions expect, and which before 1.0.0 would follow the minor version. Both are for 0.8.0.
+distributions expect, and which before 1.0.0 would follow the minor version. Both are for 0.9.0.
 
 A patch version fixes something without changing a format or an interface.
 

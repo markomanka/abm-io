@@ -273,7 +273,7 @@ identifier is 0 or repeated within its table, an end names no node of the networ
 node, or a next identifier is missing or not beyond every identifier of its kind. The spatial index a
 simulator needs to query segments is not stored: it is rebuilt on restore. How a network is divided among
 processes, and whether it is exchanged between them or rebuilt by each from a shared file, is decided with
-the exchange (version 0.5.0); until then a network is written whole, in one process's file. Meshes are not yet specified
+the exchange (version 0.6.0); until then a network is written whole, in one process's file. Meshes are not yet specified
 (see STRUCTURES.md, M1 and M2).
 
 ### Provenance: what a run depended on
