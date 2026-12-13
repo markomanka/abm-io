@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Compiles abm-gen's description of BioDynaMo's classes against the fork's
-// headers (scripts/abm-gen-biodynamo.sh), syntax only.
+// headers (scripts/abm-gen-biodynamo.sh, through the build step in this
+// folder's CMakeLists.txt). Nothing is linked.
 //
 // The generated specialisations of abmio::TypeTraits name private and
 // protected members, which compiles only if the fork befriends them (its
@@ -8,6 +9,7 @@
 // that it need not depend on abm-io; the script compiles this file twice,
 // with abm-io's declaration first (ABMIO_SCHEMA_FIRST) and with the fork's
 // first, so that a difference between the two declarations fails here.
+// The description includes abmio/biodynamo.h itself, after BioDynaMo's headers.
 //
 // Writing and reading a table of each agent class instantiates every visit
 // function, with abmio/biodynamo.h's declarations of BioDynaMo's types and
@@ -16,9 +18,8 @@
 #ifdef ABMIO_SCHEMA_FIRST
 #include "abmio/schema.h"
 #endif
-#include ABMIO_GENERATED_HEADER
-#include "abmio/biodynamo.h"
 #include "abmio/checkpoint.h"
+#include "abmio_descriptions.h"
 
 namespace {
 

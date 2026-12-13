@@ -9,6 +9,19 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Added
 
+- The build step of the BioDynaMo adapter (part of #19, the rest of abm-io's half): `abmioGenerate.cmake`
+  defines `abmio_generate_descriptions`, which runs `abm-gen` on a target's headers with the target's own
+  include directories and definitions and adds the description to it, and `abmio_biodynamo_descriptions`,
+  which adds BioDynaMo's ten classes, BioDynaMo's side file and `abmio/biodynamo.h`, for the fork's
+  `bdm_add_executable` to call. Both are installed with the CMake package, as are `abm-gen`, its pinned
+  `requirements.txt` and BioDynaMo's side file (moved to `tools/abm-gen/biodynamo/side.yaml`), under
+  `share/abmio/abm-gen`. `abm-gen` takes `--side` more than once, refusing a field set in two files, and
+  writes a depfile (`--depfile`), so that editing any header it read regenerates the description.
+  abm-io's generator test and the job "abm-gen on BioDynaMo's classes" now run it through these
+  functions; the job "Install and find_package" runs it from an installation. The description of
+  BioDynaMo's classes now includes `abmio/biodynamo.h` (`expected.txt` changes by that line).
+  `docs/GENERATOR.md`, "The build step", names the interface the fork relies on.
+
 - `abmio/biodynamo.h`, BioDynaMo's own member types declared for abm-io (part of #19, the abm-io half of
   the adapter): `MathArray`, `AgentUid`, `AgentPointer<T>`, `InlineVector<Behavior*, N>`, `DiffusionGrid*`
   as the grid's continuum identifier, and Boost uBLAS vectors. The job "abm-gen on BioDynaMo's classes"

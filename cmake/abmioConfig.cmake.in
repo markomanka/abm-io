@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-# abm-io's CMake package: find_package(abmio) defines abmio::abmio.
+# abm-io's CMake package: find_package(abmio) defines abmio::abmio and the
+# build step that runs abm-gen, abmio_generate_descriptions and
+# abmio_biodynamo_descriptions (abmioGenerate.cmake, docs/GENERATOR.md).
 # abmio_HDF5 says whether this installation was built with HDF5, that is with
 # the LZ4 filter's registration and the checkpoint container.
 @PACKAGE_INIT@
@@ -18,4 +20,9 @@ if(abmio_HDF5)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/abmioTargets.cmake")
+
+set_and_check(ABMIO_GEN_SCRIPT "@PACKAGE_ABMIO_GEN_DIR@/abm_gen.py")
+set_and_check(ABMIO_GEN_REQUIREMENTS "@PACKAGE_ABMIO_GEN_DIR@/requirements.txt")
+set_and_check(ABMIO_GEN_BIODYNAMO_SIDE "@PACKAGE_ABMIO_GEN_DIR@/biodynamo/side.yaml")
+include("${CMAKE_CURRENT_LIST_DIR}/abmioGenerate.cmake")
 check_required_components(abmio)
