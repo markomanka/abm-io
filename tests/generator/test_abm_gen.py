@@ -197,5 +197,40 @@ class Enumerations(unittest.TestCase):
             gen.check()
 
 
+class BuildStep(unittest.TestCase):
+    """What the build step (cmake/abmioGenerate.cmake) relies on."""
+
+    def side(self, text):
+        path = os.path.join(tempfile.mkdtemp(), "side.yaml")
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def test_side_files_are_merged(self):
+        cell = self.side("bdm::Cell:\n  volume: {unit: um3}\n")
+        model = self.side("bdm::Cell:\n  diameter: {unit: um}\n")
+        merged = abm_gen.merge_side_files([cell, model])
+        self.assertEqual(merged, {"bdm::Cell": {"volume": {"unit": "um3"},
+                                                "diameter": {"unit": "um"}}})
+
+    def test_a_field_set_in_two_side_files_is_refused(self):
+        a = self.side("bdm::Cell:\n  volume: {unit: um3}\n")
+        b = self.side("bdm::Cell:\n  volume: {omit: true}\n")
+        with self.assertRaises(abm_gen.GeneratorError) as e:
+            abm_gen.merge_side_files([a, b])
+        self.assertIn(f"side files {a} and {b} both set bdm::Cell.volume", str(e.exception))
+
+    def test_the_depfile_names_every_header_read_and_the_side_file(self):
+        out = os.path.join(tempfile.mkdtemp(), "a dir", "generated.h")
+        rc = abm_gen.main(["--out", out, "--side", SIDE, "--depfile", out + ".d", BDM, MODEL,
+                           "--"] + INCLUDES)
+        self.assertEqual(rc, 0)
+        with open(out + ".d") as f:
+            text = f.read()
+        self.assertTrue(text.startswith(out.replace(" ", "\\ ") + ":"))
+        for path in (BDM, MODEL, SIDE, os.path.join(ROOT, "include", "abmio", "schema.h")):
+            self.assertIn(os.path.realpath(path).replace(" ", "\\ "), text)
+
+
 if __name__ == "__main__":
     unittest.main()

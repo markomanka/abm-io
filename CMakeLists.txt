@@ -45,6 +45,10 @@ if(ABMIO_HDF5)
   endif()
 endif()
 
+# --- the build step that runs abm-gen, abmio_generate_descriptions and
+# abmio_biodynamo_descriptions (docs/GENERATOR.md); installed with the package
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/abmioGenerate.cmake)
+
 # --- shared compile settings
 add_library(abmio_flags INTERFACE)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -100,14 +104,20 @@ if(ABMIO_INSTALL)
           RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(DIRECTORY include/abmio DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} FILES_MATCHING PATTERN "*.h")
   install(EXPORT abmioTargets NAMESPACE abmio:: DESTINATION ${ABMIO_CMAKE_DIR})
+  # abm-gen, its pinned Python packages and BioDynaMo's side file, for the
+  # build step (cmake/abmioGenerate.cmake). abm-gen runs under the Python the
+  # consumer names, so it is data here, not a program on the PATH.
+  set(ABMIO_GEN_DIR ${CMAKE_INSTALL_DATADIR}/abmio/abm-gen)
+  install(FILES tools/abm-gen/abm_gen.py tools/abm-gen/requirements.txt DESTINATION ${ABMIO_GEN_DIR})
+  install(FILES tools/abm-gen/biodynamo/side.yaml DESTINATION ${ABMIO_GEN_DIR}/biodynamo)
   configure_package_config_file(cmake/abmioConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/abmioConfig.cmake
-                                INSTALL_DESTINATION ${ABMIO_CMAKE_DIR})
+                                INSTALL_DESTINATION ${ABMIO_CMAKE_DIR} PATH_VARS ABMIO_GEN_DIR)
   # Before 1.0.0 a minor version may change formats and the API
   # (docs/VERSIONS.md), so a request for 0.3 accepts 0.3.x only.
   write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/abmioConfigVersion.cmake
                                    COMPATIBILITY SameMinorVersion)
   install(FILES ${CMAKE_CURRENT_BINARY_DIR}/abmioConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/abmioConfigVersion.cmake
-                cmake/abmioLZ4.cmake
+                cmake/abmioLZ4.cmake cmake/abmioGenerate.cmake
           DESTINATION ${ABMIO_CMAKE_DIR})
 endif()
 
@@ -175,28 +185,21 @@ if(ABMIO_BUILD_TESTS)
   if(ABMIO_BUILD_GENERATOR_TESTS)
     # abm-gen on the miniature BioDynaMo in tests/generator: the Python tests,
     # and a C++ test compiled against the generated header.
+    # Through the build step a simulator uses, which takes the target's
+    # include directories as the generator's.
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    set(ABMIO_GEN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/tests/generator)
-    set(ABMIO_GEN_OUT ${CMAKE_CURRENT_BINARY_DIR}/generated/generated.h)
-    add_custom_command(
-      OUTPUT ${ABMIO_GEN_OUT}
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/abm-gen/abm_gen.py
-              --out ${ABMIO_GEN_OUT} --side ${ABMIO_GEN_DIR}/units.yaml
-              --include bdm_like.h --include my_model.h --include bdm_adapter.h
-              --cxx ${CMAKE_CXX_COMPILER}
-              ${ABMIO_GEN_DIR}/bdm_like.h ${ABMIO_GEN_DIR}/my_model.h
-              -- -I${CMAKE_CURRENT_SOURCE_DIR}/include -I${ABMIO_GEN_DIR}
-      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/abm-gen/abm_gen.py ${ABMIO_GEN_DIR}/bdm_like.h
-              ${ABMIO_GEN_DIR}/my_model.h ${ABMIO_GEN_DIR}/units.yaml
-      COMMENT "abm-gen: describing the miniature BioDynaMo"
-      VERBATIM)
-    add_executable(abmio_generator_tests tests/generator/generated_test.cc ${ABMIO_GEN_OUT})
-    target_include_directories(abmio_generator_tests PRIVATE ${ABMIO_GEN_DIR}
-                                                             ${CMAKE_CURRENT_BINARY_DIR}/generated)
+    set(ABMIO_GEN_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/generator)
+    add_executable(abmio_generator_tests tests/generator/generated_test.cc)
+    target_include_directories(abmio_generator_tests PRIVATE ${ABMIO_GEN_TESTS})
     target_link_libraries(abmio_generator_tests PRIVATE abmio GTest::gtest_main abmio_flags)
+    abmio_generate_descriptions(abmio_generator_tests
+      HEADERS ${ABMIO_GEN_TESTS}/bdm_like.h ${ABMIO_GEN_TESTS}/my_model.h
+      SIDE ${ABMIO_GEN_TESTS}/units.yaml
+      INCLUDES bdm_like.h my_model.h bdm_adapter.h
+      OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/generated.h)
     gtest_discover_tests(abmio_generator_tests DISCOVERY_TIMEOUT 120 PROPERTIES LABELS generator)
     add_test(NAME abm_gen.python
-             COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${ABMIO_GEN_DIR} -p "test_*.py")
+             COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${ABMIO_GEN_TESTS} -p "test_*.py")
     set_tests_properties(abm_gen.python PROPERTIES LABELS generator)
   endif()
 

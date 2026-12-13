@@ -4,7 +4,8 @@
 
 See docs/GENERATOR.md. Usage:
 
-  abm_gen.py --out generated.h [--side units.yaml] [--include header.h ...]
+  abm_gen.py --out generated.h [--side units.yaml ...] [--include header.h ...]
+             [--depfile generated.h.d]
              [--compile-commands build/compile_commands.json] header.h ... [-- flags]
 
 Agent and behaviour classes are those whose body contains the agent or
@@ -146,6 +147,7 @@ class Generator:
         self.lines = {}     # file -> source lines
         self.marks = {}     # class USR -> macro arguments
         self.enums = {}     # qualified enumeration name -> [(enumerator, value)]
+        self.read = set()   # every file the parser read, for the build's dependencies
 
     def _source_line(self, filename, line):
         if filename not in self.lines:
@@ -190,6 +192,8 @@ class Generator:
                                            f"{d.location.line}:{d.location.column}: "
                                            f"{d.spelling}" for d in errors[:10]))
         path = os.path.realpath(header)
+        self.read.add(path)
+        self.read.update(os.path.realpath(i.include.name) for i in tu.get_includes())
         # Macro uses in every file the parser saw, so that the bases of a model's
         # classes keep their own versions even when defined in other headers.
         uses = [(os.path.realpath(c.location.file.name), c.location.offset, macro_arguments(c),
@@ -378,6 +382,30 @@ class Generator:
         return "\n".join(lines)
 
 
+def merge_side_files(paths):
+    """One side file from several; a field set in two of them is refused."""
+    import yaml
+    merged, where = {}, {}
+    for path in paths:
+        with open(path) as f:
+            side = yaml.safe_load(f) or {}
+        for type_name, fields in side.items():
+            into = merged.setdefault(type_name, {})
+            for field_name, props in (fields or {}).items():
+                key = (type_name, field_name)
+                if key in where:
+                    raise GeneratorError(f"side files {where[key]} and {path} both set "
+                                         f"{type_name}.{field_name}")
+                where[key] = path
+                into[field_name] = props
+    return merged
+
+
+def depfile_path(path):
+    """A path as Make and Ninja read it in a depfile."""
+    return path.replace("\\", "/").replace(" ", "\\ ").replace("#", "\\#").replace("$", "$$")
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     extra = []
@@ -388,10 +416,13 @@ def main(argv=None):
                                             "from C++ headers (docs/GENERATOR.md).")
     p.add_argument("headers", nargs="+")
     p.add_argument("--out", required=True)
-    p.add_argument("--side", help="YAML file with units, roles and omissions per field")
+    p.add_argument("--side", action="append", default=[],
+                   help="YAML file with units, roles and omissions per field; may be repeated, "
+                        "but a field may be set in one file only")
     p.add_argument("--include", action="append", default=None,
                    help="header to include in the output (default: each input header's name)")
     p.add_argument("--compile-commands")
+    p.add_argument("--depfile", help="write the files read, as a Make or Ninja depfile")
     p.add_argument("--agent-macro", default="BDM_AGENT_HEADER")
     p.add_argument("--behavior-macro", default="BDM_BEHAVIOR_HEADER")
     p.add_argument("--strip-suffix", default="_")
@@ -407,9 +438,7 @@ def main(argv=None):
         for h in a.headers:
             gen.parse(h)
         if a.side:
-            import yaml
-            with open(a.side) as f:
-                gen.apply_side_file(yaml.safe_load(f))
+            gen.apply_side_file(merge_side_files(a.side))
         gen.check()
     except GeneratorError as e:
         print(f"abm-gen: {e}", file=sys.stderr)
@@ -419,6 +448,11 @@ def main(argv=None):
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w") as f:
         f.write(text)
+    if a.depfile:
+        read = sorted(gen.read | {os.path.realpath(s) for s in a.side})
+        with open(a.depfile, "w") as f:
+            f.write(depfile_path(a.out) + ":" + "".join(f" \\\n  {depfile_path(r)}" for r in read)
+                    + "\n")
     return 0
 
 

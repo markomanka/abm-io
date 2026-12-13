@@ -196,7 +196,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config liblz4-dev libhdf5-dev
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja lz4 hdf5 pkgconf
+        run: brew install ninja lz4 hdf5 pkgconf python@3.12
+      # The installed build step runs the installed abm-gen; PyYAML's pinned hashes
+      # are for Python 3.12, which both runners have as python3.12.
+      - name: Python packages for abm-gen (pinned by hash)
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes -r tools/abm-gen/requirements.txt
       - name: Build and install abm-io
         run: |
           cmake -S . -B build -G Ninja -DABMIO_WARNINGS_AS_ERRORS=ON -DABMIO_BUILD_TESTS=OFF \
@@ -212,9 +218,17 @@ jobs:
         run: |
           version=$(sed -n 's/^project(abmio VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           cmake -S tests/install -B consumer -G Ninja -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/abmio" \
-            -DABMIO_EXPECTED_VERSION="$version"
+            -DABMIO_EXPECTED_VERSION="$version" -DCONSUMER_GENERATOR=ON \
+            -DPython3_EXECUTABLE="$RUNNER_TEMP/venv/bin/python"
           cmake --build consumer
           ctest --test-dir consumer --output-on-failure
+      - name: Editing a header abm-gen read regenerates the description
+        run: |
+          touch tests/generator/my_model.h
+          cmake --build consumer | tee rebuild.log
+          if ! grep -q "abm-gen: describing the types of described" rebuild.log; then
+            echo "::error::the description was not regenerated after its header changed"; exit 1
+          fi
 
   ci-ok:
     name: CI passed

@@ -10,6 +10,7 @@
 #include "core/behavior/secretion.h"
 #include "core/behavior/stateless_behavior.h"
 #include "core/behavior/growth_division.h"
+#include "abmio/biodynamo.h"
 #include <tuple>
 #include "abmio/schema.h"
 

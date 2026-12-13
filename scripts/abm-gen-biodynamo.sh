@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Runs abm-gen on BioDynaMo's own agent and behaviour classes (issue #10), compares
-# the result with tests/generator/biodynamo/expected.txt, checked by hand, and compiles
-# it against the fork's headers (tests/generator/biodynamo/compile_check.cc).
+# Runs abm-gen on BioDynaMo's own agent and behaviour classes (issue #10) through the
+# build step the fork calls (abmio_biodynamo_descriptions, cmake/abmioGenerate.cmake),
+# compares the result with tests/generator/biodynamo/expected.txt, checked by hand, and
+# compiles it against the fork's headers (tests/generator/biodynamo/compile_check.cc).
 #
 #   scripts/abm-gen-biodynamo.sh BDM_DIR [OUT]
 #
@@ -24,13 +25,6 @@ if [ "$have" != "$want" ]; then
   exit 1
 fi
 
-headers=(
-  core/agent/cell.h core/agent/spherical_agent.h
-  neuroscience/neuron_soma.h neuroscience/neurite_element.h
-  core/behavior/gene_regulation.h core/behavior/chemotaxis.h
-  core/behavior/regulatory_network.h core/behavior/secretion.h
-  core/behavior/stateless_behavior.h core/behavior/growth_division.h
-)
 # Clang takes the newest GCC directory it finds, which need not be the one holding the
 # C++ headers (on GitHub's runner on 22 November 2026, a 16.2.0 directory without them
 # stood beside the pinned 14.4.0 headers). Name the one that holds them.
@@ -51,13 +45,6 @@ cat > "$tmp/clang++" <<WRAPPER
 exec "$CONDA_PREFIX/bin/clang++" --gcc-install-dir="$gccdir" "\$@"
 WRAPPER
 chmod +x "$tmp/clang++"
-args=(--cxx "$tmp/clang++" --std c++20 --side "$dir/side.yaml")
-paths=()
-for h in "${headers[@]}"; do
-  args+=(--include "$h")
-  paths+=("$bdm/src/$h")
-done
-out="$tmp/generated.h"
 if ! listing="$("$tmp/clang++" -E -x c++ - -v < /dev/null 2>&1)"; then
   printf '%s\n' "$listing" >&2
   echo "abm-gen-biodynamo: the compiler failed (above)" >&2
@@ -65,13 +52,14 @@ if ! listing="$("$tmp/clang++" -E -x c++ - -v < /dev/null 2>&1)"; then
 fi
 echo "abm-gen-biodynamo: the compiler's include directories, the only ones searched:"
 printf '%s\n' "$listing" | sed -n '/search starts here/,/End of search list/p'
-# The fork's build defines the -D flags (its CMakeLists.txt); USE_BOOST brings in
-# RegulatoryNetwork. -nostdinc stops libclang adding the host's own include directories
-# after the compiler's: the host's C library headers mixed with the conda sysroot's do
-# not parse (seen on GitHub's Ubuntu 24.04 runner, 22 November 2026).
-python3 "$here/tools/abm-gen/abm_gen.py" --out "$out" "${args[@]}" "${paths[@]}" -- \
-  -nostdinc -DUSE_BOOST -DUSE_DICT -DLINUX -DBDM_REALT=double \
-  -I"$bdm/src" -I"$bdm/third_party" -I"$CONDA_PREFIX/include"
+# Through the build step the fork calls, abmio_biodynamo_descriptions, on a target
+# standing in for one of bdm_add_executable's (tests/generator/biodynamo/CMakeLists.txt).
+# Nothing links, so CMake's check of the compiler builds a static library only.
+build="$tmp/build"
+cmake -S "$dir" -B "$build" -DBDM_DIR="$bdm" -DCMAKE_CXX_COMPILER="$tmp/clang++" \
+  -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DPython3_EXECUTABLE="$(command -v python3)"
+cmake --build "$build" --target model
+out="$build/generated/abmio_descriptions.h"
 if [ $# -ge 2 ]; then
   cp "$out" "$2"
 fi
@@ -84,15 +72,12 @@ fi
 # The output must also compile against the fork's headers: the specialisations
 # name members BioDynaMo keeps private, which the fork befriends through its
 # own declaration of abmio::TypeTraits (core/util/abmio_friend.h). Compiled with
-# either declaration first; syntax only, nothing is built or linked.
-for order in "" -DABMIO_SCHEMA_FIRST; do
-  if "$tmp/clang++" -std=c++20 -fsyntax-only $order -DABMIO_GENERATED_HEADER="\"$out\"" \
-       -DUSE_BOOST -DUSE_DICT -DLINUX -DBDM_REALT=double \
-       -I"$here/include" -I"$bdm/src" -I"$bdm/third_party" -isystem "$CONDA_PREFIX/include" \
-       "$dir/compile_check.cc"; then
-    echo "abm-gen-biodynamo: the output compiles against the fork's headers${order:+ ($order)}"
+# either declaration first (check_fork, check_schema); nothing is linked.
+for order in fork schema; do
+  if cmake --build "$build" --target "check_$order"; then
+    echo "abm-gen-biodynamo: the output compiles against the fork's headers (check_$order)"
   else
-    echo "abm-gen-biodynamo: the output does not compile against the fork's headers${order:+ ($order)} (above)" >&2
+    echo "abm-gen-biodynamo: the output does not compile against the fork's headers (check_$order, above)" >&2
     exit 1
   fi
 done

@@ -22,3 +22,18 @@ endif()
 
 enable_testing()
 add_test(NAME consumer COMMAND consumer)
+
+# The installed build step and abm-gen, on the miniature BioDynaMo in
+# tests/generator (needs Python 3 with abm-gen's packages).
+option(CONSUMER_GENERATOR "Run the installed abm-gen through abmio_generate_descriptions" OFF)
+if(CONSUMER_GENERATOR)
+  set(gen ${CMAKE_CURRENT_SOURCE_DIR}/../generator)
+  add_executable(described described.cc)
+  target_include_directories(described PRIVATE ${gen})
+  target_link_libraries(described PRIVATE abmio::abmio)
+  abmio_generate_descriptions(described HEADERS ${gen}/bdm_like.h ${gen}/my_model.h
+                              SIDE ${gen}/units.yaml INCLUDES bdm_like.h my_model.h bdm_adapter.h
+                              OUTPUT_VARIABLE described_header)
+  message(STATUS "abm-gen ${ABMIO_GEN_SCRIPT} writes ${described_header}")
+  add_test(NAME described COMMAND described)
+endif()

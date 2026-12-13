@@ -166,9 +166,14 @@ bdm::GeneRegulation:
 tools/abm-gen/requirements.txt` installs the versions CI uses, checked by hash.
 
 ```
-python3 tools/abm-gen/abm_gen.py --out generated.h [--side units.yaml] [--include header.h ...]
-    [--compile-commands build/compile_commands.json] header.h ... [-- compiler flags]
+python3 tools/abm-gen/abm_gen.py --out generated.h [--side units.yaml ...] [--include header.h ...]
+    [--depfile generated.h.d] [--compile-commands build/compile_commands.json] header.h ...
+    [-- compiler flags]
 ```
+
+`--side` may be given more than once, as the build step gives BioDynaMo's side file and the model's; a
+field set in two of them is refused, naming both files. `--depfile` writes every file the parser read, and
+the side files, as a Make or Ninja depfile, so that a build regenerates the output when any of them changes.
 
 It asks the C++ compiler (`--cxx`, by default `$CXX`) for its include directories, which libclang needs,
 and reports errors with the class and member concerned: a macro naming the wrong base, a class template, an
@@ -182,14 +187,14 @@ define functions that Clang treats as built in, and do not parse. The miniature 
 ## BioDynaMo's own classes
 
 `abm-gen` describes BioDynaMo's ten agent and behaviour classes and their two bases, twelve types, from the
-fork's headers alone (`scripts/abm-gen-biodynamo.sh`, at the commit in
-`tests/generator/biodynamo/FORK_COMMIT`). The output, checked by hand against the headers, is
+fork's headers alone, through `abmio_biodynamo_descriptions` (`scripts/abm-gen-biodynamo.sh`, at the
+commit in `tests/generator/biodynamo/FORK_COMMIT`). The output, checked by hand against the headers, is
 `tests/generator/biodynamo/expected.txt`. Most members have a shape already, given the adapter's types
 above. Seven do not, and an eighth needs a check; how each is handled was decided on 22 November 2026:
 
 | Member | What it is | Handled by |
 | --- | --- | --- |
-| `GeneRegulation::first_derivatives_`, `RegulatoryNetwork::rhs_`, `jacob_`, `out_` | the model's equations, as `std::function` | omitted (side file); the behaviour is to store a name per function, and the model registers its functions by name before restoring |
+| `GeneRegulation::first_derivatives_`, `RegulatoryNetwork::rhs_`, `jacob_`, `out_` | the model's equations, as `std::function` | omitted (BioDynaMo's side file, `tools/abm-gen/biodynamo/side.yaml`); the behaviour is to store a name per function, and the model registers its functions by name before restoring |
 | `Secretion::mode_`, `RegulatoryNetwork::method_` | enumerations | stored as the underlying integer, with the enumerator names that `abm-gen` reads from the header, so that a reordered enumeration is caught on resume. `abm-gen` writes `abmio::EnumTraits` for `bdm::InteractionMode` and `bdm::ODE_solver` |
 | `Chemotaxis::dgrid_`, `Secretion::dgrid_` | a pointer to a diffusion grid | stored as the grid's continuum identifier (`abmio/biodynamo.h`), with a table of identifiers and substance names once per checkpoint (the fork's glue); looked up through the resource manager on restore |
 | `RegulatoryNetwork::current_species_`, `previous_species_` | Boost uBLAS vectors | the adapter's `FieldTraits`, as variable-size arrays (`abmio/biodynamo.h`); see below |
@@ -202,13 +207,47 @@ the header that its serialization never sees, so a restored network does not hav
 Through abm-io they are stored like any other field, and the adapter's acceptance test, that a restored
 run ends exactly like an uninterrupted one, is to cover them (issue #19).
 
-## The build
-
-CMake regenerates the header when the model's headers or the side file change. For BioDynaMo this hooks into
-`bdm_add_executable` during step 3.
+## The build step
 
 The build step and the declarations of BioDynaMo's own types live here; the runtime glue and the
-restore test live in the fork (decision 15 of [RATIONALE.md](RATIONALE.md)).
+restore test live in the fork (decision 15 of [RATIONALE.md](RATIONALE.md)). `find_package(abmio)` brings
+both functions below, from `abmioGenerate.cmake`, and an installation holds what they run:
+`share/abmio/abm-gen/abm_gen.py`, its `requirements.txt` and BioDynaMo's side file
+(`share/abmio/abm-gen/biodynamo/side.yaml`, from `tools/abm-gen/biodynamo/side.yaml`).
+
+```cmake
+abmio_generate_descriptions(<target> HEADERS <header>...
+  [SIDE <file>...] [INCLUDES <name>...] [OUTPUT <file>] [OUTPUT_VARIABLE <var>]
+  [CXX <compiler>] [STD <c++NN>] [FLAGS <flag>...] [AGENT_MACRO <m>] [BEHAVIOR_MACRO <m>])
+
+abmio_biodynamo_descriptions(<target> BIODYNAMO_INCLUDE_DIR <dir>
+  [HEADERS <header>...] [SIDE <file>...] [INCLUDES <name>...] [OUTPUT <file>] [OUTPUT_VARIABLE <var>]
+  [CXX <compiler>] [STD <c++NN>] [FLAGS <flag>...])
+```
+
+`abmio_generate_descriptions` adds to `<target>` a rule that runs `abm-gen` on `HEADERS` with the target's
+own include directories and compile definitions, its dependencies' included, as the target is compiled,
+then `FLAGS`; with the target's `CXX_STANDARD` (C++17 without one) unless `STD` says otherwise, and with
+`CXX`, by default the project's C++ compiler, for the compiler's include directories. The output,
+`OUTPUT` or by default `abmio/<target>/abmio_descriptions.h` in the current binary directory, becomes a
+source of the target and its directory an include directory of the target, so the model's code writes
+`#include "abmio_descriptions.h"`; `OUTPUT_VARIABLE` receives its path. The output includes `INCLUDES`, or
+by default each header by its absolute path. Every header the parser read and every side file is a
+dependency, through a depfile where the generator supports one (Ninja and Makefiles; any generator from
+CMake 3.21). It runs under `Python3_EXECUTABLE`, or the Python 3 that `find_package(Python3)` finds, and
+stops the configuration with the `pip` command to run if `libclang` or `PyYAML` is missing there.
+
+`abmio_biodynamo_descriptions` is the same with BioDynaMo added: BioDynaMo's ten agent and behaviour
+headers, found under `BIODYNAMO_INCLUDE_DIR` (the directory holding `core/agent/cell.h`) and included by
+their names relative to it; BioDynaMo's side file before the model's `SIDE`; and `abmio/biodynamo.h`,
+included last, after BioDynaMo's headers. `HEADERS` are the model's. BioDynaMo's behaviours are always
+given, so the list of behaviours holds them and the model's together.
+
+**What the fork calls.** `bdm_add_executable` calls `abmio_biodynamo_descriptions` on the target it
+creates, with BioDynaMo's include directory and the model's headers, after the target has BioDynaMo's
+include directories and definitions. On headers that reach the compiler's intrinsics (see *Running it*),
+`CXX` must be a Clang of libclang's major version. The two functions' names, arguments and outputs are
+the interface the two repositories share, and change only by a pair of pull requests.
 
 ## Testing
 
@@ -217,12 +256,17 @@ restore test live in the fork (decision 15 of [RATIONALE.md](RATIONALE.md)).
   Python tests compare the output and check every error; a C++ test compiles the generated header and checks
   that it describes a valid schema and drives the data visitors. `-DABMIO_BUILD_GENERATOR_TESTS=ON` builds
   them; the CI job "Generator (abm-gen)" runs them.
+- **The build step:** abm-io's own generator test runs `abm-gen` through `abmio_generate_descriptions`; the
+  CI job "Install and find_package" runs it from an installation, on the same miniature BioDynaMo
+  (`tests/install`, `-DCONSUMER_GENERATOR=ON`), and checks that editing a header the parser read
+  regenerates the output.
 - **On BioDynaMo's headers, in abm-io's CI (issue #10):** the job "abm-gen on BioDynaMo's classes" of the
   Conda workflow fetches the fork's `src/` at the pinned commit, takes the headers of BioDynaMo's current
-  dependencies and Clang 18 from conda-forge, builds nothing, compares the output with
-  `tests/generator/biodynamo/expected.txt`, and compiles it against the fork's headers, syntax only
-  (`tests/generator/biodynamo/compile_check.cc`), once with the fork's declaration of `abmio::TypeTraits`
-  first and once with abm-io's: this fails if the fork stops befriending a described class or if the two
+  dependencies and Clang 18 from conda-forge, and runs `abmio_biodynamo_descriptions` on a target standing
+  in for one of `bdm_add_executable`'s (`tests/generator/biodynamo/CMakeLists.txt`). It compares the
+  output with `tests/generator/biodynamo/expected.txt`, and compiles it against the fork's headers, linking
+  nothing (`tests/generator/biodynamo/compile_check.cc`), once with the fork's declaration of
+  `abmio::TypeTraits` first and once with abm-io's: this fails if the fork stops befriending a described class or if the two
   declarations differ. With `abmio/biodynamo.h` it also writes and reads a checkpoint table of each agent
   class, which instantiates every visit function and every behaviour in the list: a member whose type has
   no shape fails there. That is how `NeuronSoma::daughters_`, a vector of agent pointers, was found to
