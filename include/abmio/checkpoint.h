@@ -626,7 +626,7 @@ class CheckpointWriter {
                     std::string* why) {
     const detail::TableSpec spec = detail::SpecOf<T>();
     Table* table = nullptr;
-    Status s = BeginTable(path, spec, &table, why);
+    Status s = BeginTable(path, spec, count, &table, why);
     if (s != Status::kOk) {
       return s;
     }
@@ -668,9 +668,10 @@ class CheckpointWriter {
   struct Impl;
   struct Table;
   Status BeginTable(const std::string& path, const detail::TableSpec& spec,
-                    Table** table, std::string* why);
+                    uint64_t rows, Table** table, std::string* why);
   Status CreateTable(const std::string& path, const detail::TableSpec& spec,
-                     std::unique_ptr<Table>* table, std::string* why);
+                     uint64_t rows, std::unique_ptr<Table>* table,
+                     std::string* why);
   uint64_t chunk_rows() const;
   Status Refuse(const std::string& path, const std::string& problem,
                 std::string* why);

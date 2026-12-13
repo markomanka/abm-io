@@ -444,6 +444,27 @@ measured: agents' tables of a real model, whose identifiers a simulator may keep
 shuffle still took 4.2 bytes to 2.6 here; and offsets of variable-size fields, also increasing 64-bit
 integers, which this decision does not touch.
 
+## Small tables took whole chunks
+
+Found on 13 December 2026 in the sandbox, while giving N3 its table of next identifiers: a table of two
+rows made every N3 file 131 kB larger uncompressed and 262 kB larger with LZ4. HDF5 allocates a chunked
+dataset by whole chunks, and abm-io gave every column a chunk of `chunk_rows` rows, whatever the table
+held; a string column is not compressed, and its chunk is one 16-byte slot per row. Measured with abm-io
+at `f6e48ff` and with the fix, a checkpoint holding only what every simulation has (the simulation and
+provenance records, three random streams, four components):
+
+| `chunk_rows` | 16,384, uncompressed | 16,384, LZ4 | 65,536 (the default), uncompressed | 65,536, LZ4 |
+| --- | --- | --- | --- | --- |
+| Before | 3.87 MB | 3.20 MB | 15.3 MB | 12.7 MB |
+| After | 58 kB | 58 kB | 58 kB | 58 kB |
+
+So every checkpoint written by 0.4.0 or earlier carries up to 13 MB of empty chunks for a few hundred bytes
+of records, the same at every step. **The fix:** a column with a row per object takes a chunk no longer
+than its table. The elements of variable-size fields and lists keep the full chunk, since their number is
+not known when the table is created; a record holding a long vector is not affected either way. Reading is
+unchanged, as is everything a file holds; the test `SmallTablesTakeNoWholeChunk` keeps the file under
+128 kB.
+
 ## References
 
 1. Ntiniakou T, Osborne J, Zhao J, et al. *Open Benchmarking for Cell-Based Multiscale Models: Lessons from a
