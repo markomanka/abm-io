@@ -7,6 +7,20 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+## 0.5.0 — 13 December 2026
+
+Structures and identifiers. A checkpoint can hold networks, the extracellular matrix, vessels as
+centrelines or a scaffold's lattice, as nodes and segments that keep their identifiers for life and are
+checked when written and when read; a model may keep its matrix as a continuum field instead, or both.
+Every space of identifiers records its next one, so that a restart no longer reissues the identifier of
+an agent or segment removed before the checkpoint. Identifier columns are shuffled before LZ4, which made
+them a byte or less a row, and small tables no longer take whole chunks, which had added up to 13 MB of
+empty space to every checkpoint.
+
+This version was planned as exchange, for the second time. What arrived after 0.4.0 changed the format
+and the interface, which a patch version may not, and the BioDynaMo fork needed a version to ask
+`find_package` for; so the plan moved up by one again, and exchange is now 0.6.0 (`docs/VERSIONS.md`).
+
 ### Added
 
 - The mock run of `docs/STRUCTURES.md` (#110): `bench/matrix_mock/`, a lattice and a random fibre network of
@@ -44,6 +58,20 @@ exchange.
 
 17 is decided: columns of identifiers are shuffled before LZ4, by HDF5's own filter; a delta, and the
 shuffle on every column, were measured and rejected.
+
+### Known limitations
+
+- The agents' row in `/identifiers` is recommended, not required (decision 18, open). For BioDynaMo it is
+  necessary but not sufficient: its identifier generator reuses the indices of removed agents through
+  per-thread free lists, which one next identifier per space does not restore; an exact restore needs them
+  in the checkpoint as BioDynaMo's own state. The row becomes required once the fork's `cell_division`
+  restore test passes bit for bit.
+- A network is written whole, in one process's file; how it is divided among processes is decided with
+  the exchange (0.6.0). Meshes are not specified.
+- A BioDynaMo simulation cannot be restored yet (#19, the fork's half); functions in `GeneRegulation` and
+  `RegulatoryNetwork` are omitted (#87); continuum grids' contents are not in checkpoints (#83).
+- No exchange API yet (0.6.0); no versioned SONAME (packaging, 0.9.0). Resuming is strict only (#13);
+  parallel writers' agreement before the commit is not provided (#12). All as in 0.4.0.
 
 ### Measurements
 

@@ -420,7 +420,7 @@ hooks into the scheduler; and the acceptance test, that `cell_division` restored
 uninterrupted run.
 
 **Chosen:** the first two in abm-io, tested on the fork's headers at a pinned commit as `abm-gen` already
-is; the last two in the fork, which consumes abm-io at a pinned commit until abm-io is packaged (0.8.0, 0.7.0 before the renumbering of 13 December 2026).
+is; the last two in the fork, which consumes abm-io at a pinned commit until abm-io is packaged (0.9.0; 0.7.0, then 0.8.0, before the two renumberings of 13 December 2026).
 The fork finds abm-io with `find_package(abmio)`, from abm-io built and installed at that commit in its CI,
 and never takes abm-io's sources into its own build; abm-io's install rules and CMake package therefore
 arrive before packaging. The interface between the two halves is shared, and a change to it is made by a pair of pull requests,
@@ -514,7 +514,7 @@ table rather than a record per network, as first proposed, because records are n
 network is named by its model, and because the agents needed the same row.
 
 **Open:** how a network is divided among processes, and whether it is exchanged or rebuilt from a shared
-file, decided with the exchange in 0.5.0; meshes (M1, M2 in STRUCTURES.md); whether the agents' row
+file, decided with the exchange in 0.6.0; meshes (M1, M2 in STRUCTURES.md); whether the agents' row
 becomes required rather than recommended, once a simulator writes it.
 
 **Rejected:** N1 as the layout for networks, which stays what relations already allow; the spatial index
