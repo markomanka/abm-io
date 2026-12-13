@@ -9,6 +9,13 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ### Added
 
+- The job "abm-gen on BioDynaMo's classes" also compiles the generated description against the fork's
+  headers, syntax only, with the fork's declaration of `abmio::TypeTraits` first and with abm-io's first
+  (part of #19). The fork befriends the descriptions since its commit `11a220f` with its own declaration of
+  the template, which must stay identical to the one in `abmio/schema.h`; this check fails if they
+  differ or if a described class is not befriended. The pinned fork commit moves from `73d53c6` to
+  `3dedb87`; the generated output is unchanged.
+
 - `docs/VERSIONS.md` and `docs/ROADMAP.md`: 0.7.0 aims also at Linux distribution packages through the Open
   Build Service, as the BioDynaMo fork does (its issue #11), and records what such packages ask of the
   build that is not done yet: a versioned SONAME for the shared library.

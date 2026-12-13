@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Runs abm-gen on BioDynaMo's own agent and behaviour classes (issue #10) and compares
-# the result with tests/generator/biodynamo/expected.txt, checked by hand.
+# Runs abm-gen on BioDynaMo's own agent and behaviour classes (issue #10), compares
+# the result with tests/generator/biodynamo/expected.txt, checked by hand, and compiles
+# it against the fork's headers (tests/generator/biodynamo/compile_check.cc).
 #
 #   scripts/abm-gen-biodynamo.sh BDM_DIR [OUT]
 #
@@ -80,3 +81,18 @@ else
   echo "abm-gen-biodynamo: the output differs from expected.txt (above)" >&2
   exit 1
 fi
+# The output must also compile against the fork's headers: the specialisations
+# name members BioDynaMo keeps private, which the fork befriends through its
+# own declaration of abmio::TypeTraits (core/util/abmio_friend.h). Compiled with
+# either declaration first; syntax only, nothing is built or linked.
+for order in "" -DABMIO_SCHEMA_FIRST; do
+  if "$tmp/clang++" -std=c++20 -fsyntax-only $order -DABMIO_GENERATED_HEADER="\"$out\"" \
+       -DUSE_BOOST -DUSE_DICT -DLINUX -DBDM_REALT=double \
+       -I"$here/include" -I"$bdm/src" -I"$bdm/third_party" -isystem "$CONDA_PREFIX/include" \
+       "$dir/compile_check.cc"; then
+    echo "abm-gen-biodynamo: the output compiles against the fork's headers${order:+ ($order)}"
+  else
+    echo "abm-gen-biodynamo: the output does not compile against the fork's headers${order:+ ($order)} (above)" >&2
+    exit 1
+  fi
+done

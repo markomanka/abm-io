@@ -113,9 +113,13 @@ neither known nor declared fails to compile, at the generated line that names th
 
 ## Access to private members
 
-BioDynaMo's members are private. One line added to its `BDM_AGENT_HEADER` and `BDM_BEHAVIOR_HEADER` macros
-befriends the generated specialisations; user models need no change. This belongs to BioDynaMo's step 3,
-which brings abm-io in.
+BioDynaMo's members are private or protected. The fork befriends the generated specialisations since its
+commit `11a220f` (8 December 2026): `core/util/abmio_friend.h` declares `abmio::TypeTraits` and defines
+`BDM_ABMIO_FRIEND`, used by `Agent`, `Behavior`, `BDM_AGENT_HEADER` and `BDM_BEHAVIOR_HEADER`; user models
+need no change. The fork declares the template itself so as not to depend on abm-io, so its declaration and
+the one in `abmio/schema.h` must stay identical: that declaration is part of the interface the two
+repositories share, and changes only by a pair of pull requests. CI compiles the generated description
+against the fork's headers with either declaration first (see *Testing*).
 
 ## Units and roles: the side file
 
@@ -202,8 +206,12 @@ restore test live in the fork (decision 15 of [RATIONALE.md](RATIONALE.md)).
   them; the CI job "Generator (abm-gen)" runs them.
 - **On BioDynaMo's headers, in abm-io's CI (issue #10):** the job "abm-gen on BioDynaMo's classes" of the
   Conda workflow fetches the fork's `src/` at the pinned commit, takes the headers of BioDynaMo's current
-  dependencies and Clang 18 from conda-forge, builds nothing, and compares the output with
-  `tests/generator/biodynamo/expected.txt`.
+  dependencies and Clang 18 from conda-forge, builds nothing, compares the output with
+  `tests/generator/biodynamo/expected.txt`, and compiles it against the fork's headers, syntax only
+  (`tests/generator/biodynamo/compile_check.cc`), once with the fork's declaration of `abmio::TypeTraits`
+  first and once with abm-io's: this fails if the fork stops befriending a described class or if the two
+  declarations differ. It does not yet instantiate the visit functions, which needs the adapter's
+  `FieldTraits` for BioDynaMo's types.
   Moving the pin means regenerating that file (`scripts/abm-gen-biodynamo.sh BDM_DIR OUT`) and checking the
   difference by hand.
 - **Later, against a built BioDynaMo:** the generated header must compile there, and the classes in its
