@@ -283,7 +283,9 @@ of the things that note asks for, and which this provides.
   faster while compressing less, which is the right trade when a checkpoint is written every simulated hour
   and read on every restart. The price is the promise above: a reader needs the standard LZ4 filter plugin,
   which is a package away, rather than nothing at all. A writer may be asked for gzip instead where a file
-  must reach a reader that cannot install one.
+  must reach a reader that cannot install one. Columns of identifiers (element type `kAgentId`) pass through
+  HDF5's built-in byte shuffle before LZ4, which every HDF5 reader undoes by itself; other columns do not
+  (entry 17 of [RATIONALE.md](RATIONALE.md)).
 - **Whether to compress is decided, not assumed.** Compressing is not free: on storage faster than the
   compressor, it makes writing slower, and the crossover sits in the range that separates a laptop's disk
   from a shared parallel file system. The writer therefore takes `off`, `on` or `auto`.
