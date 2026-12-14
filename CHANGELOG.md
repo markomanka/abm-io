@@ -9,6 +9,8 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## 0.5.0 — 13 December 2026
 
+DOI [10.5281/zenodo.25177203](https://doi.org/10.5281/zenodo.25177203).
+
 Structures and identifiers. A checkpoint can hold networks, the extracellular matrix, vessels as
 centrelines or a scaffold's lattice, as nodes and segments that keep their identifiers for life and are
 checked when written and when read; a model may keep its matrix as a continuum field instead, or both.
