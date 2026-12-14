@@ -7,6 +7,11 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- `docs/AUTHORING.md`, a design note, of 14 December 2026, on what the descriptions would need so that tools
+  above abm-io can be generated from them: documentation text, typed classes in Python read from a file,
+  behaviours by name (#87), a trace of what ran, and recorded external decisions, so that a run whose
+  behaviours call an oracle that cannot be recomputed still restarts exactly. Nothing is scheduled.
+
 ## 0.5.0 — 13 December 2026
 
 DOI [10.5281/zenodo.25177203](https://doi.org/10.5281/zenodo.25177203).
