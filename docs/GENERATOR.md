@@ -63,7 +63,9 @@ The macro names are configuration: another simulator names its own.
 
 - Data members are visited in declaration order; static members are skipped.
 - A member's **field name** is its name without BioDynaMo's trailing underscore: `position_` becomes
-  `position`.
+  `position` (the suffix is `--strip-suffix`, `_` by default; [RATIONALE.md](RATIONALE.md), entry 19).
+  Two members of a type and its bases that would share a field name, such as `foo` and `foo_`, or a
+  member that shadows one of its base's, are refused with both named, unless the side file omits one.
 - Members marked **transient** with `//!` after the declaration, such as an agent's lock, are left out:
   they are never stored or sent, and some of them, such as `Spinlock`, could not be described anyway. The
   parser does not always attach trailing comments to declarations, so `abm-gen` reads the marker from the
@@ -146,7 +148,9 @@ bdm::Cell:
   volume: {unit: um3}
 ```
 
-A field without an entry has no unit and all roles. Units are recorded, never converted.
+A field without an entry has no unit and all roles. Units are recorded, never converted. An entry may
+name the field (`volume`) or the C++ member (`volume_`); naming the same one both ways, in one file or in
+two, is refused.
 
 `omit: true` leaves a member out of the description altogether, for members that are code rather than
 state, such as a `std::function` holding a model's equations: no file can hold a C++ closure, and its type
