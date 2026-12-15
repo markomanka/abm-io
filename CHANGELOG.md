@@ -11,6 +11,11 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
   above abm-io can be generated from them: documentation text, typed classes in Python read from a file,
   behaviours by name (#87), a trace of what ran, and recorded external decisions, so that a run whose
   behaviours call an oracle that cannot be recomputed still restarts exactly. Nothing is scheduled.
+- Field names and C++ member names (decision 19): a side file may name a member as its field (`volume`) or
+  as its C++ member (`volume_`), and naming it both ways is refused; `abm-gen` refuses two members of a
+  type and its bases that would share a field name, such as `foo` and `foo_` or a member shadowing its
+  base's, naming both, unless the side file omits one; until now only the schema check at run time
+  caught them. The reasons for dropping BioDynaMo's trailing underscore are now recorded.
 
 ## 0.5.0 — 13 December 2026
 

@@ -87,6 +87,31 @@ class Errors(unittest.TestCase):
         self.assertIn("unknown roles ['send']",
                       self.side_error({"bdm::Cell": {"volume": {"roles": ["send"]}}}))
 
+    def test_a_side_file_may_name_the_cpp_member(self):
+        self.gen.apply_side_file({"bdm::Cell": {"volume_": {"unit": "um3"}}})
+        text = self.gen.render(["bdm_like.h"], ["bdm_like.h"])
+        self.assertIn('v(Field("volume").Unit("um3"), &bdm::Cell::volume_);', text)
+
+    def test_a_field_set_twice_in_one_side_file_is_refused(self):
+        self.assertIn("bdm::Cell.volume is set twice, as volume and as volume_",
+                      self.side_error({"bdm::Cell": {"volume": {"unit": "um3"},
+                                                     "volume_": {"unit": "um3"}}}))
+
+    def test_members_sharing_a_field_name_are_refused_unless_one_is_omitted(self):
+        path = header("namespace bdm {\nclass X : public Agent {\n  BDM_AGENT_HEADER(X, Agent, 1);\n"
+                      "  double foo = 0;\n  double foo_ = 0;\n  double uid_ = 0;\n};\n}\n")
+        gen = generator()
+        gen.parse(path)
+        with self.assertRaises(abm_gen.GeneratorError) as e:
+            gen.check()
+        self.assertIn("bdm::X: bdm::X::foo and bdm::X::foo_ both have field name foo", str(e.exception))
+        self.assertIn("bdm::X: bdm::X::uid_ and bdm::Agent::uid_ both have field name uid",
+                      str(e.exception))
+        gen = generator()
+        gen.parse(path)
+        gen.apply_side_file({"bdm::X": {"foo_": {"omit": True}, "uid_": {"omit": True}}})
+        gen.check()
+
     def test_omitted_fields_are_left_out(self):
         self.gen.apply_side_file({"bdm::Cell": {"volume": {"omit": True}}})
         cell = next(t for t in self.gen.types.values() if t.name == "bdm::Cell")
@@ -216,6 +241,13 @@ class BuildStep(unittest.TestCase):
     def test_a_field_set_in_two_side_files_is_refused(self):
         a = self.side("bdm::Cell:\n  volume: {unit: um3}\n")
         b = self.side("bdm::Cell:\n  volume: {omit: true}\n")
+        with self.assertRaises(abm_gen.GeneratorError) as e:
+            abm_gen.merge_side_files([a, b])
+        self.assertIn(f"side files {a} and {b} both set bdm::Cell.volume", str(e.exception))
+
+    def test_a_field_named_two_ways_in_two_side_files_is_refused(self):
+        a = self.side("bdm::Cell:\n  volume: {unit: um3}\n")
+        b = self.side("bdm::Cell:\n  volume_: {omit: true}\n")
         with self.assertRaises(abm_gen.GeneratorError) as e:
             abm_gen.merge_side_files([a, b])
         self.assertIn(f"side files {a} and {b} both set bdm::Cell.volume", str(e.exception))

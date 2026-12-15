@@ -33,6 +33,14 @@ class GeneratorError(Exception):
     """A problem in the input, reported with what and where."""
 
 
+def field_name(member, suffix):
+    """A member's field name: its C++ name without the simulator's suffix, such as BioDynaMo's
+    trailing underscore (docs/RATIONALE.md, entry 19)."""
+    if suffix and member.endswith(suffix) and len(member) > len(suffix):
+        return member[: -len(suffix)]
+    return member
+
+
 @dataclass
 class Member:
     field: str   # the field name
@@ -156,8 +164,7 @@ class Generator:
         return self.lines[filename][line - 1]
 
     def _field_name(self, member):
-        s = self.strip_suffix
-        return member[: -len(s)] if s and member.endswith(s) and len(member) > len(s) else member
+        return field_name(member, self.strip_suffix)
 
     def _enumeration(self, member, owner):
         """The member's enumeration, after aliases: (qualified name, problem), or ("", "")."""
@@ -266,10 +273,18 @@ class Generator:
         for type_name, fields in (side or {}).items():
             if type_name not in self.types:
                 raise GeneratorError(f"side file: no described type {type_name}")
+            # By field name or by C++ member name; the member name wins where they differ.
             members = {m.field: m for m in self.types[type_name].members}
+            members.update({m.member: m for m in self.types[type_name].members})
+            named = {}  # id of each member set so far -> the name it was set by
             for field_name, props in (fields or {}).items():
                 if field_name not in members:
                     raise GeneratorError(f"side file: {type_name} has no field {field_name}")
+                if id(members[field_name]) in named:
+                    raise GeneratorError(f"side file: {type_name}.{members[field_name].field} "
+                                         f"is set twice, as {named[id(members[field_name])]} "
+                                         f"and as {field_name}")
+                named[id(members[field_name])] = field_name
                 props = props or {}
                 unknown = set(props) - {"unit", "roles", "omit"}
                 if unknown:
@@ -297,6 +312,21 @@ class Generator:
     def check(self):
         """Refuses members that cannot be described and were not omitted."""
         problems = [m.problem for t in self.types.values() for m in t.members if m.problem]
+        # Two members, in a type or along its bases, may not share a field name: `foo` and
+        # `foo_` would both be `foo`, and a derived class may shadow a member of its base.
+        for t in self.types.values():
+            seen, current = {}, t
+            while current is not None:
+                for m in current.members:
+                    where = f"{current.name}::{m.member}"
+                    if m.field in seen:
+                        problem = (f"{t.name}: {seen[m.field]} and {where} both have field name "
+                                   f"{m.field}; rename one, or omit one in the side file")
+                        if problem not in problems:
+                            problems.append(problem)
+                    else:
+                        seen[m.field] = where
+                current = self.types.get(current.base)
         if problems:
             raise GeneratorError("\n".join(problems))
 
@@ -382,8 +412,9 @@ class Generator:
         return "\n".join(lines)
 
 
-def merge_side_files(paths):
-    """One side file from several; a field set in two of them is refused."""
+def merge_side_files(paths, strip_suffix="_"):
+    """One side file from several; a field set in two of them, by its field name or by its
+    C++ member name, is refused. Within one file, apply_side_file refuses it."""
     import yaml
     merged, where = {}, {}
     for path in paths:
@@ -391,13 +422,13 @@ def merge_side_files(paths):
             side = yaml.safe_load(f) or {}
         for type_name, fields in side.items():
             into = merged.setdefault(type_name, {})
-            for field_name, props in (fields or {}).items():
-                key = (type_name, field_name)
-                if key in where:
+            for name, props in (fields or {}).items():
+                key = (type_name, field_name(name, strip_suffix))
+                if key in where and where[key] != path:
                     raise GeneratorError(f"side files {where[key]} and {path} both set "
-                                         f"{type_name}.{field_name}")
+                                         f"{type_name}.{key[1]}")
                 where[key] = path
-                into[field_name] = props
+                into[name] = props
     return merged
 
 
@@ -438,7 +469,7 @@ def main(argv=None):
         for h in a.headers:
             gen.parse(h)
         if a.side:
-            gen.apply_side_file(merge_side_files(a.side))
+            gen.apply_side_file(merge_side_files(a.side, a.strip_suffix))
         gen.check()
     except GeneratorError as e:
         print(f"abm-gen: {e}", file=sys.stderr)

@@ -524,6 +524,37 @@ in the file, which belongs to the simulator; segments as agents (N2, entry 16).
 2–3 % fewer bytes would be worth having as a declared option; or a simulator for which checking a network
 on every read and write costs more than the checkpoint can carry.
 
+## 19. Field names drop the simulator's member suffix; lookups by name accept both
+
+**Decided** on 15 December 2026. The rule itself dates from abm-gen's design (`GENERATOR.md`, 1 November
+2026); its reasons were not written down until a question about how a visualization exporter would find
+members by name.
+
+**Decided:** a field's name in the file is its C++ member's name without the simulator's suffix,
+BioDynaMo's trailing underscore: `diameter_` is stored as `diameter`. Wherever a person names a field,
+the C++ name is accepted too and means the same field: today in abm-gen's side files, and in any lookup
+by name built on the descriptions, such as a simulator's list of members to export. Two members that
+would share a field name, in one type or along its bases, are refused when the descriptions are
+generated.
+
+**Why drop it.** The field name belongs to the file, which is read from Python, by other simulators and by
+visualization tools; the suffix belongs to one simulator's code style, where it marks private members, and
+says nothing about the quantity. Other simulators name members otherwise, and a file shared between them
+should not carry one's convention. The mapping is fixed and reversible, and every table records its type's
+name and version, so a file still says exactly what wrote it: nothing is lost for reproducibility.
+
+**Why accept both.** BioDynaMo's users already name members with the suffix: its current visualization
+settings list them as `diameter_`, and an exporter that finds members by name (sportokalidis/biodynamo
+pull request #50, 15 December 2026) passes those names on unchanged. A lookup that answered only to
+`diameter` would break every existing model's settings for no gain. A suffix and no suffix naming the same
+field cannot be ambiguous once two members sharing a field name are refused.
+
+**Rejected:** keeping the suffix in the file, which would change every column name written since 0.4.0
+and tie the format to one simulator's style; accepting only the field name, for the reason above.
+
+**What would change our mind.** A simulator whose members differ only by a suffix and must both be stored;
+or users of the files finding the two names more confusing than helpful, which only use will show.
+
 ---
 
 ## What this episode taught about the documents
