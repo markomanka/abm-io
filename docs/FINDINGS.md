@@ -468,6 +468,43 @@ not known when the table is created; a record holding a long vector is not affec
 unchanged, as is everything a file holds; the test `SmallTablesTakeNoWholeChunk` keeps the file under
 128 kB.
 
+## Other work read, 15–17 December 2026
+
+Read, not measured; dated, so that later readers can check what has changed.
+
+**A model that restarts by replay.** SkiBiDy (`stanbot8/skibidy`, Apache 2.0, at `6aca820`, 11 October 2026)
+is a model of skin built on BioDynaMo, in which agents appear from continuum fields at an event and are
+folded back into them afterwards. Its checkpoint (`src/core/checkpoint.h`) holds no simulation state: it
+records the configuration, the treatment schedule up to the checkpoint, a hash of the executable and of every
+library loaded, and a hash of the state at that step; resuming reruns the run from the start and checks the
+hash, which, as its comment says, saves no time. The reason stated in its source is that BioDynaMo's current
+backup does not store the contents of `ParallelResizeVector`, which would leave diffusion grids empty after a
+restore; we have not yet checked this against BioDynaMo. Two things follow for abm-io. A model has worked
+around BioDynaMo's backup rather than relied on it, which is the gap abm-io's restart is meant to close. And a
+hash of the whole state at the checkpoint's step, compared after a restore and one step later, is a cheap test
+of the restart guarantee that the BioDynaMo adapter's restore test could adopt. Agents that appear and vanish
+in bursts each take a new identifier, which the next identifier of decision 18 already covers; what they hand
+back lives in fields, which checkpoints already hold.
+
+**A request for distributed BioDynaMo.** In BioDynaMo discussion #452 (20 February 2026) a user asked for MPI
+and in-situ ParaView, for which they found no public code; the reply (26 February 2026) was that BioDynaMo
+and TeraAgent [2] are different projects. One request, recorded as a sign of demand for 0.6.0 (exchange) and
+0.7.0 (visualization); SkiBiDy, by the same author, contains no MPI code at the commit above.
+
+**Deterministic dictionaries.** Yingchareonthawornchai and Zuzic [4] prove that no deterministic structure
+keeps a changing set of keys in linear space with constant time per insertion and lookup, even amortized,
+except at two extremes of key length; for keys of about log₂ N bits, direct addressing is constant time and
+needs no randomness. At abm-io's sizes the bound is a few probes and changes no measurement. It does favour a
+rule that abm-io already follows and should keep: a lookup by identifier goes through a dense index (a row,
+or BioDynaMo's index with its reuse counter) rather than a hash of a sparse identifier, and where a hash map
+is used, its order never reaches a file, since a randomized hash would break bit-for-bit restarts.
+
+**OmniBuf**, not adopted. A binary format, code generator and toolkit under Apache 2.0 that replaces
+Protobuf's wire format under the same schemas [5]. It serves messages that need schema evolution and
+self-description, which abm-io's files get from HDF5 and its exchange deliberately does without; it does not
+claim zero-copy reads; its specification is marked "v1 DRAFT-1" and its speed figures are the vendor's own.
+Worth a second look only if a streaming or remote interface (for in-situ visualization, say) is ever designed.
+
 ## References
 
 1. Ntiniakou T, Osborne J, Zhao J, et al. *Open Benchmarking for Cell-Based Multiscale Models: Lessons from a
@@ -478,3 +515,6 @@ unchanged, as is everything a file holds; the test `SmallTablesTakeNoWholeChunk`
 3. Lorenz CD, Ziff RM. *Precise determination of the bond percolation thresholds and finite-size scaling
    corrections for the sc, fcc, and bcc lattices.* Phys. Rev. E 57, 230 (1998).
    https://doi.org/10.1103/PhysRevE.57.230
+4. Yingchareonthawornchai S, Zuzic G. *Constant-Time Dynamic Dictionaries Need Randomness.* arXiv:2612.15100
+   (2026). https://arxiv.org/abs/2612.15100
+5. OmniBuf. *OmniBuf* (wire specification v1 DRAFT-1). https://omnibuf.com, read 17 December 2026.
