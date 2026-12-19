@@ -517,6 +517,17 @@ network is named by its model, and because the agents needed the same row.
 file, decided with the exchange in 0.6.0; meshes (M1, M2 in STRUCTURES.md); whether the agents' row
 becomes required rather than recommended, once a simulator writes it.
 
+Added on 17 December 2026. The agents' row restores a counter, not an allocator: the BioDynaMo fork reported
+on 13 December 2026 that BioDynaMo reuses the indices of removed agents through per-thread free lists, so
+after a restart the next identifiers are still unique (the index's reuse counter sees to that) but are not
+those of the uninterrupted run, which the restart guarantee asks for. The free lists are the simulator's own
+state: they go in `/host/biodynamo`, or in a table abm-io describes if a second simulator needs the same. The
+row becomes required only once the fork's `cell_division` restore test passes bit for bit with them restored.
+Across processes, TeraAgent ([FINDINGS.md](FINDINGS.md), reference 2) gives each agent a second, global identifier (the rank that
+created it and a counter there), created only when the agent leaves its rank or is written to a checkpoint;
+whether abm-io's spaces need such a form is decided with the exchange in 0.6.0. Either way lookups go through a
+dense index (FINDINGS.md, *Other work read*).
+
 **Rejected:** N1 as the layout for networks, which stays what relations already allow; the spatial index
 in the file, which belongs to the simulator; segments as agents (N2, entry 16).
 

@@ -14,6 +14,15 @@ typed fields are its state, methods its capabilities, docstrings its documentati
 contracts; it is tested with pytest and versioned with the rest of the code, and every call is traced by
 default. Nothing is declared twice, so nothing drifts.
 
+A second example, read on 16 December 2026: Ruscone, Vazquez and Valencia [bioRxiv
+10.1101/2025.09.10.675105, 2025] connect a language model to NeKo, MaBoSS and PhysiCell through Model Context
+Protocol servers, some 60 tools, and build a multiscale model from one prompt. Three of their design points
+have counterparts here: a session manager whose history lets a long workflow resume (abm-io's checkpoints);
+errors that tell the model what to do next (abm-io's decoders, which name the row they refuse); and, because
+different models and prompts gave different networks from the same request, their call to log tool calls and
+record decision paths for reproducibility (item 5 below). Their servers sit above the simulator, as any such
+interface would sit above abm-io.
+
 ## What abm-io already has
 
 The same principle, for C++: `abm-gen` derives a type's description from the simulator's own headers
@@ -51,11 +60,10 @@ which unit, without the simulator's source.
 
 ## Hypotheses, and what would decide
 
-- Items 1 and 2 are small and self-contained; they are worth an issue each, under the schema label, so that
-  the work has a number when it comes.
+- Items 1 and 2 are small and self-contained: issue #127.
 - Item 4 waits for the visualization files; the decision is whether a trace is a table in the same file, a
   separate file, or an existing tracing format that a viewer already reads.
-- Item 5 is an open decision. It matters only once a model that abm-io serves calls an oracle; until then,
+- Item 5 is an open decision (#128). It matters only once a model that abm-io serves calls an oracle; until then,
   the note keeps the format from closing the door (an append-only stream keyed by step fits the layout of
   [INTEGRATION.md](INTEGRATION.md) without changing it).
 

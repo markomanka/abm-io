@@ -7,6 +7,12 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- Notes of 15–17 December 2026 (`docs/FINDINGS.md`, *Other work read*): a BioDynaMo model that restarts by
+  replay because BioDynaMo's current backup does not store one of its containers, and the state hash it uses,
+  a cheap test of exact restarts; a user's request for distributed BioDynaMo (discussion #452); why lookups by
+  identifier stay dense; OmniBuf, not adopted. Decision 18's *Open* now records BioDynaMo's free lists of agent
+  indices, which keep the agents' next identifier recommended rather than required. `docs/AUTHORING.md` cites
+  a second example (Ruscone et al.) and issues #127 and #128.
 - `docs/AUTHORING.md`, a design note, of 14 December 2026, on what the descriptions would need so that tools
   above abm-io can be generated from them: documentation text, typed classes in Python read from a file,
   behaviours by name (#87), a trace of what ran, and recorded external decisions, so that a run whose
