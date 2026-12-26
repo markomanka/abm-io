@@ -7,6 +7,9 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- `docs/SAVE-FAILURES.md`, a proposal of 26 December 2026 for 0.6.0: when a checkpoint cannot be saved, a list
+  of folders tried in order and a hook through which the simulator may ask for another place, or for time.
+  It records what works today and what makes it harder than a loop. Nothing is built or decided.
 - **Fixed: a checkpoint cut short by a full disk could be accepted**, and `latest` moved to a file that cannot
   be read, in 0.3.0, 0.4.0 and 0.5.0. `CheckpointWriter::Close` ignored HDF5's answer when closing the file,
   which is when it writes much of it. It now has everything written out and checked before the part takes its name,
