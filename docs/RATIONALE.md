@@ -261,6 +261,11 @@ none: each rank owns its agents and nobody updates another's.
 **What it costs.** One rename per part, one small file, one more rename. Nothing measurable against the
 write itself.
 
+**What it did not cover until 26 December 2026.** The experiment killed writers; it did not fill the disk. HDF5
+writes much of a file as it closes, and that answer was not checked, so a part cut short could be renamed and
+listed. It is checked now, and tested with every write and flush failing in turn (`docs/FINDINGS.md`, *A disk that
+fills up*). "Complete" means that the system confirmed every write, not that the writer reached its end.
+
 **What would change our mind.** A storage system where rename is not atomic, which is most object stores:
 there the same guarantee needs a conditional write or a versioned pointer instead, and the experiment should
 be repeated against one before any cloud backend is trusted, as
