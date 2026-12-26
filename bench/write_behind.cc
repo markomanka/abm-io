@@ -34,7 +34,9 @@
 // "stolen_s" is the CPU time the hypervisor gave to other machines meanwhile.
 //
 // Prints one JSON object. Timings mean something on a dedicated machine only.
-// Usage: write_behind --dir D [--mode M] [--agents N] [--steps S] [--every E]
+// The store is `write_behind_store` in the working directory, which must not
+// hold one yet: run it from a directory on the disk to be measured.
+// Usage: write_behind [--mode M] [--agents N] [--steps S] [--every E]
 //                     [--workers W] [--work K] [--no-lz4] [--quick]
 //                     [--die-after-last-request] [--resume-only] [--pin]
 #include <hdf5.h>
@@ -98,6 +100,7 @@ using write_behind::Cell;
 using Clock = std::chrono::steady_clock;
 
 const char* const kTable = "agents/write_behind::Cell";
+const char* const kStore = "write_behind_store";
 
 double Seconds(Clock::time_point a, Clock::time_point b) {
   return std::chrono::duration<double>(b - a).count();
@@ -109,7 +112,6 @@ double Seconds(Clock::time_point a, Clock::time_point b) {
 }
 
 struct Options {
-  std::string dir;
   std::string mode = "sync";
   uint64_t agents = 1000000;
   uint64_t steps = 60;
@@ -267,7 +269,7 @@ void Save(const Options& o, State* s) {
   options.lz4 = o.lz4;
   abmio::SimulationRecord sim;
   sim.step = s->step;
-  Status st = abmio::PrepareCheckpoint(o.dir, name, &directory, &why);
+  Status st = abmio::PrepareCheckpoint(kStore, name, &directory, &why);
   if (st == Status::kOk) {
     st = writer.Open(directory + "/" + abmio::PartName(0), options, &why);
   }
@@ -286,7 +288,7 @@ void Save(const Options& o, State* s) {
     st = writer.Close(&why);
   }
   if (st == Status::kOk) {
-    st = abmio::CommitCheckpoint(o.dir, name, 1, &why);
+    st = abmio::CommitCheckpoint(kStore, name, 1, &why);
   }
   if (st != Status::kOk) {
     Die("saving " + name + ": " + why);
@@ -294,10 +296,10 @@ void Save(const Options& o, State* s) {
 }
 
 /// Restores the newest checkpoint; false if the store holds none.
-bool Restore(const Options& o, State* s, uint64_t* file_bytes) {
+bool Restore(State* s, uint64_t* file_bytes) {
   abmio::FoundCheckpoint found;
   std::string why;
-  Status st = abmio::FindLatest(o.dir, &found, &why);
+  Status st = abmio::FindLatest(kStore, &found, &why);
   if (st == Status::kOk && !found.found) {
     return false;
   }
@@ -472,9 +474,7 @@ Options Parse(int argc, char** argv) {
       }
       return argv[i];
     };
-    if (a == "--dir") {
-      o.dir = value();
-    } else if (a == "--mode") {
+    if (a == "--mode") {
       o.mode = value();
     } else if (a == "--agents") {
       o.agents = std::strtoull(value().c_str(), nullptr, 10);
@@ -508,9 +508,8 @@ Options Parse(int argc, char** argv) {
   if (o.pin && !Pin(0)) {
     Die("--pin: this thread cannot be kept on CPU 0");
   }
-  if (o.dir.empty() || o.agents == 0 || o.steps == 0 || o.every == 0 ||
-      o.workers == 0) {
-    Die("--dir is required; agents, steps, every and workers are positive");
+  if (o.agents == 0 || o.steps == 0 || o.every == 0 || o.workers == 0) {
+    Die("agents, steps, every and workers are positive");
   }
   return o;
 }
@@ -526,7 +525,7 @@ int main(int argc, char** argv) {
     // The uninterrupted run is recomputed, so nothing is trusted to the store.
     State restored;
     uint64_t bytes = 0;
-    if (!Restore(o, &restored, &bytes)) {
+    if (!Restore(&restored, &bytes)) {
       std::printf("{\"restored_step\": null}\n");
       return 0;
     }
@@ -540,6 +539,9 @@ int main(int argc, char** argv) {
     return same ? 0 : 1;
   }
 
+  if (o.mode != "none" && access(kStore, F_OK) == 0) {
+    Die(std::string(kStore) + " exists already; remove it first");
+  }
   std::vector<double> quiet, during;  // steps with no writing, and with
   std::vector<double> boundary;       // what the simulation waits per request
   std::vector<double> waited, copied, writing, published;
@@ -606,7 +608,7 @@ int main(int argc, char** argv) {
   if (last_requested != 0) {
     State restored;
     is_last =
-        Restore(o, &restored, &file_bytes) && restored.step == last_requested;
+        Restore(&restored, &file_bytes) && restored.step == last_requested;
     identical = is_last && HashOf(restored) == hash_at_last;
     while (restored.step < s.step) {
       Step(o, &restored);
