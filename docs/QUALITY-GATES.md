@@ -18,6 +18,7 @@ the repository variables below.
 | HDF5 tests (label `container`): the LZ4 filter, the binding comparison on the C API; with HighFive too in `conda.yml`, followed by `bench/h5binding/compare.py` | `ci.yml`, `conda.yml` | GitHub-hosted | every push and PR | checkpoints |
 | AddressSanitizer + UBSan | `ci.yml` · Sanitizers | GitHub-hosted | every push and PR | all |
 | MPI correctness with MPICH and Open MPI, 2 ranks | `ci.yml` · MPI | GitHub-hosted | every push and PR | exchange |
+| Jobs that no machine was found for, started again; the verdict on the daily macOS 26 run | `no-machine.yml` | GitHub-hosted | after every run of `ci.yml` and `conda.yml` that did not succeed | all |
 | Line coverage ≥ 85% | `ci.yml` · Coverage | GitHub-hosted | every push and PR | all |
 | Fuzzing under address and undefined sanitizers | `cflite-pr.yml` (5 min), `cflite-batch.yml` (1 h) | GitHub-hosted | PRs touching code; nightly | security |
 | CodeQL, security-extended queries | `codeql.yml` | GitHub-hosted | push, PR, weekly | releases |
@@ -36,13 +37,16 @@ The same policy holds in the BioDynaMo fork (`CI-COVERAGE.md` there), since the 
 together; a change to it is made in both repositories, by a pair of pull requests.
 
 - **Ubuntu: the two newest LTS releases GitHub hosts**, today 24.04 and 26.04, on every pull request.
-- **macOS 15 on every pull request**, through conda-forge.
+- **macOS 15 on every pull request**, through conda-forge, unless it changes only documentation (`*.md` files
+  and `CITATION.cff`): text needs no Mac, and Macs are few.
 - **macOS 26 every day**, at 03:17 UTC on the default branch, and by hand on any branch (`conda.yml`, "Run
   workflow", with "newest macOS" ticked), through conda-forge. It reports and does not block merges,
   because macOS runners are often short.
 - **A release, or a recommendation of a commit, needs a passing macOS 26 run on that exact commit**,
   linked where the release or recommendation is stated. A run that never got a machine (cancelled with
   runner `none`, or queued with no jobs) is a missing check, not a pass; so is a pass on another commit.
+- **A job that no machine was found for is started again**, twice at most, and a real failure never is (*When no
+  Mac is free*, below).
 - **Both move together.** When GitHub hosts a new Ubuntu LTS or macOS release, both repositories take
   it, and drop the oldest, in the same pair of pull requests.
 
@@ -53,6 +57,28 @@ have no queue priority, and scheduled runs start on the default branch only, so 
 repository have one, gets macOS 26 by hand. A daily run at an off-peak minute leaves at most a day without a
 result when one run is lost. Should hosted capacity stay short, a paid larger macOS runner or a Mac someone
 provides would take the scheduled and by-hand runs, never pull requests.
+
+### When no Mac is free
+
+GitHub gives up on a job after about fifteen minutes without a machine: it is cancelled before its first step,
+with the message "The job was not acquired by Runner of type hosted even after multiple attempts". Seen here
+on 26 December 2026, on a pull request that changed only text, and on most days by the fork's daily run, as its
+owner reports. An account on GitHub's Free, Pro or Team plan may also run five macOS jobs at a time
+(https://docs.github.com/en/actions/reference/limits), which the two repositories share; one pull request
+here asks for three.
+
+`no-machine.yml` looks at every run of `ci.yml` and `conda.yml` that did not succeed (`scripts/ci/no-machine.sh`):
+
+- **only jobs without a machine**: they are started again, up to three attempts in all;
+- **anything else**: nothing is started again, so that a real failure is never retried until it passes;
+- **the daily macOS 26 run**: its verdict is that of the *No machine* run after it. It fails for a real failure,
+  or when no daily run has passed for three days, and otherwise says "NOT RUN, no machine was free". A
+  *No machine* run that succeeds is not a pass on macOS 26, and does not count as one for a release.
+
+Not yet seen working on GitHub, only against simulated answers (26 December 2026): that the workflow's own
+token may start a run again, and that the end of the second attempt calls the workflow once more. If the latter
+does not happen, there is one new attempt instead of two. To be checked at the next shortage, and
+written here.
 
 Here, Ubuntu 24.04 also keeps Ubuntu's HDF5 1.10 in the matrix, and 26.04 brings a newer HDF5 from Ubuntu
 itself; conda-forge provides HDF5 2.x. Ubuntu 22.04 was dropped on 21 November 2026, as in the fork on

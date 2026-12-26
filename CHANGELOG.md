@@ -7,6 +7,11 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- When no Mac is free (`docs/QUALITY-GATES.md`): jobs that GitHub found no machine for are started again, twice
+  at most, and only if nothing really failed; the daily macOS 26 run fails for a real failure or after three
+  days without a result, and otherwise says that it did not run; pull requests that change only documentation
+  no longer ask for macOS. A release still needs a real pass on macOS 26. The platform policy is shared with
+  the BioDynaMo fork, which changes with it.
 - `docs/SAVE-FAILURES.md`, a proposal of 26 December 2026 for 0.6.0: when a checkpoint cannot be saved, a list
   of folders tried in order and a hook through which the simulator may ask for another place, or for time.
   It records what works today and what makes it harder than a loop. Nothing is built or decided.
