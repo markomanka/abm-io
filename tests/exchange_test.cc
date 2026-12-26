@@ -59,12 +59,15 @@ TEST(Exchange, RejectsEveryTruncation) {
     const uint64_t len = abmio::Pack(pop.ptrs, layout, buf, 16);
     Arena arena;
     for (uint64_t cut = 0; cut < len; ++cut) {
+      // A good message first, so that the view has something to clear.
+      ASSERT_EQ(abmio::Unpack(buf.data(), len, arena), Status::kOk);
       std::vector<char> part(
           buf.begin(),
           buf.begin() +
               static_cast<long>(cut));  // exact size: ASan sees overreads
       EXPECT_NE(abmio::Unpack(part.data(), cut, arena), Status::kOk)
           << "cut at " << cut;
+      EXPECT_TRUE(arena.view.empty()) << "cut at " << cut;
     }
   }
 }
@@ -83,8 +86,38 @@ TEST(Exchange, RandomCorruptionIsRejectedOrDecodedSafely) {
         m[rng() % len] ^= static_cast<char>(1 + rng() % 255);
       if (abmio::Unpack(m.data(), len, arena) == Status::kOk) {
         EXPECT_EQ(arena.view.size(), pop.ptrs.size());
+      } else {
+        EXPECT_TRUE(arena.view.empty()) << "trial " << trial;
       }
     }
+  }
+}
+
+TEST(Exchange, ABehaviourOnePastItsAgentsLastIsRefused) {
+  // Four agents with one behaviour each, so slot 1 is one past the last, and a
+  // fifth with none. A behaviour's place in the message is not public, so 1 is
+  // written into every byte in turn. Two kinds of byte must then give
+  // kBadIndex, once per behaviour: its slot, and the high byte of its owner
+  // (agent 256 or more).
+  std::vector<abmio::Cell> cells(4);
+  std::vector<abmio::Agent*> agents;
+  for (abmio::Cell& c : cells) {
+    c.behaviors.push_back(new abmio::Growth);
+    agents.push_back(&c);
+  }
+  abmio::Cell without;
+  agents.push_back(&without);
+  for (Layout layout : {Layout::kRows, Layout::kColumns}) {
+    std::vector<char> buf;
+    const uint64_t len = abmio::Pack(agents, layout, buf);
+    int refused = 0;
+    for (uint64_t at = 0; at < len; ++at) {
+      std::vector<char> m(buf.begin(), buf.begin() + static_cast<long>(len));
+      m[at] = 1;
+      Arena arena;
+      refused += abmio::Unpack(m.data(), len, arena) == Status::kBadIndex;
+    }
+    EXPECT_EQ(refused, 8);
   }
 }
 

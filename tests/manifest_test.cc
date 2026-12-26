@@ -72,6 +72,10 @@ TEST(Manifest, AnythingElseIsRefused) {
       "{\"abmio_manifest\": 1, \"checkpoint\": \"c\", \"parts\": [{\"name\": "
       "\"p\", \"bytes\": 01}]}",
       "{\"abmio_manifest\": 1, \"checkpoint\": \"c\", \"parts\": [{\"name\": "
+      "\"p\", \"bytes\": 00}]}",
+      "{\"abmio_manifest\": 1, \"checkpoint\": \"c\", \"parts\": [{\"name\": "
+      "\"p\", \"bytes\": 09}]}",
+      "{\"abmio_manifest\": 1, \"checkpoint\": \"c\", \"parts\": [{\"name\": "
       "\"p\", \"bytes\": 18446744073709551616}]}",
       "{\"abmio_manifest\": 1, \"checkpoint\": \"c\", \"parts\": [{\"name\": "
       "\"p\", \"bytes\": 1}, {\"name\": \"p\", \"bytes\": 2}]}",
@@ -99,7 +103,8 @@ TEST(Manifest, ANewerFormatIsRefusedWithItsVersion) {
 }
 
 TEST(Manifest, NamesCannotLeaveTheirDirectory) {
-  for (const char* good : {"step-1", "part-00000.h5", "a", "A_b.c-9"}) {
+  for (const char* good :
+       {"step-1", "part-00000.h5", "a", "A_b.c-9", "z-Z.09"}) {
     EXPECT_TRUE(IsCheckpointName(good)) << good;
   }
   for (const char* bad : {"", ".", "..", ".hidden", "a/b", "a\\b", "latest",

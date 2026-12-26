@@ -508,5 +508,75 @@ TEST(SchemaJson, TheSameSchemaGivesTheSameTextAndNothingBreaksIt) {
       << json;
 }
 
+TEST(SchemaJson, TheWholeTextIsAsReadersOfTheFormatExpect) {
+  // The text is part of the file format: every key, separator and value of a
+  // schema with two of everything, not only the parts that need escaping.
+  Schema s;
+  TypeDescription base;
+  base.qualified_name = "ns::Base";
+  base.id = 1;
+  base.version = 1;
+  TypeDescription cell;
+  cell.qualified_name = "ns::Cell";
+  cell.id = 0xab;
+  cell.base = 1;
+  cell.version = 3;
+  cell.term = "CL:0000000";
+  FieldDescription size;
+  size.name = "size";
+  size.kind = Kind::kScalar;
+  size.element = ElementType::kFloat64;
+  size.stored = ElementType::kFloat32;
+  size.count = 1;
+  size.unit = "um";
+  size.term = "PATO:0000117";
+  size.roles = Role::kCheckpoint | Role::kExchange;
+  FieldDescription links;
+  links.name = "links";
+  links.kind = Kind::kMap;
+  links.key = ElementType::kAgentId;
+  links.element = ElementType::kFloat64;
+  links.count = 3;
+  links.roles = Role::kCheckpoint | Role::kExport;
+  FieldDescription clock;
+  clock.name = "clock";
+  clock.kind = Kind::kRecord;
+  clock.record_type = 1;
+  clock.count = 0;
+  clock.roles = Role::kCheckpoint | Role::kExchange;
+  cell.fields = {size, links, clock};
+  s.types = {base, cell};
+  RelationDescription adhesion;
+  adhesion.name = "adhesion";
+  RelationDescription synapse;
+  synapse.name = "synapse";
+  synapse.term = "RO:0002120";
+  synapse.attributes = {size};
+  s.relations = {adhesion, synapse};
+
+  const std::string size_text =
+      R"({"name":"size","kind":"scalar","element":"float64","count":1,)"
+      R"("stored":"float32","record_type":null,"roles":["checkpoint",)"
+      R"("exchange"],"unit":"um","term":"PATO:0000117"})";
+  const std::string expected =
+      R"({"format":"abm-io schema","version":1,)"
+      R"("types":[{"name":"ns::Base","id":"0x0000000000000001",)"
+      R"("base":null,"version":1,"term":"","fields":[]},)"
+      R"({"name":"ns::Cell","id":"0x00000000000000ab",)"
+      R"("base":"0x0000000000000001","version":3,"term":"CL:0000000",)"
+      R"("fields":[)" +
+      size_text +
+      R"(,{"name":"links","kind":"map","element":"float64","count":3,)"
+      R"("stored":"none","record_type":null,"key":"agent id",)"
+      R"("roles":["checkpoint","export"],"unit":"","term":""},)"
+      R"({"name":"clock","kind":"record","element":"none","count":0,)"
+      R"("stored":"none","record_type":"0x0000000000000001",)"
+      R"("roles":["checkpoint","exchange"],"unit":"","term":""}]}],)"
+      R"("relations":[{"name":"adhesion","term":"","attributes":[]},)"
+      R"({"name":"synapse","term":"RO:0002120","attributes":[)" +
+      size_text + R"(]}]})";
+  EXPECT_EQ(ToJson(s), expected);
+}
+
 }  // namespace
 }  // namespace abmio
