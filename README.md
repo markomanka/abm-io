@@ -100,7 +100,7 @@ Contributions are welcome; see `CONTRIBUTING.md`. Report vulnerabilities private
 ## Citing
 
 Cite abm-io with the DOI https://doi.org/10.5281/zenodo.23731697, which always resolves to the latest version. Each
-release also has its own DOI; version 0.5.0 is https://doi.org/10.5281/zenodo.25177203. `CITATION.cff` has the details.
+release also has its own DOI; version 0.5.1 is https://doi.org/10.5281/zenodo.25660495. `CITATION.cff` has the details.
 
 ## Licence
 

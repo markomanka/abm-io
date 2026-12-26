@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.20)
-project(abmio VERSION 0.5.0 LANGUAGES CXX)
+project(abmio VERSION 0.5.1 LANGUAGES CXX)
 # PROJECT_IS_TOP_LEVEL arrives with CMake 3.21; this is the same test.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
   set(ABMIO_TOP_LEVEL ON)
