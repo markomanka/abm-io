@@ -75,10 +75,11 @@ here asks for three.
   or when no daily run has passed for three days, and otherwise says "NOT RUN, no machine was free". A
   *No machine* run that succeeds is not a pass on macOS 26, and does not count as one for a release.
 
-Not yet seen working on GitHub, only against simulated answers (26 December 2026): that the workflow's own
-token may start a run again, and that the end of the second attempt calls the workflow once more. If the latter
-does not happen, there is one new attempt instead of two. To be checked at the next shortage, and
-written here.
+Seen working on 26 December 2026, the afternoon it was merged. It started again a job of pull request 145 that
+had found no machine, and the second attempt passed without anyone's help; two runs on `main` were started
+again too. The end of a second attempt calls the workflow once more, so all three attempts are available. The
+two on `main` were then cancelled by the next merge, which the workflow told apart from a missing machine and left
+alone. Pull request 146, documentation only, asked for no Mac.
 
 Here, Ubuntu 24.04 also keeps Ubuntu's HDF5 1.10 in the matrix, and 26.04 brings a newer HDF5 from Ubuntu
 itself; conda-forge provides HDF5 2.x. Ubuntu 22.04 was dropped on 21 November 2026, as in the fork on
