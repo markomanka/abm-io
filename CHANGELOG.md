@@ -15,12 +15,6 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 - `docs/SAVE-FAILURES.md`, a proposal of 26 December 2026 for 0.6.0: when a checkpoint cannot be saved, a list
   of folders tried in order and a hook through which the simulator may ask for another place, or for time.
   It records what works today and what makes it harder than a loop. Nothing is built or decided.
-- **Fixed: a checkpoint cut short by a full disk could be accepted**, and `latest` moved to a file that cannot
-  be read, in 0.3.0, 0.4.0 and 0.5.0. `CheckpointWriter::Close` ignored HDF5's answer when closing the file,
-  which is when it writes much of it. It now has everything written out and checked before the part takes its name,
-  and returns `kIo` otherwise; the previous checkpoint stays in force. Formats and interfaces are unchanged.
-  Tested by cutting parts at every size and failing each write and each `fsync` in turn
-  (`docs/FINDINGS.md`, *A disk that fills up*).
 - Write-behind checkpoints, first run (`docs/LATENCY.md`, experiment 3; `bench/write_behind.cc`; results in
   `docs/FINDINGS.md`): copying the state and writing it from another thread cuts the simulation's wait from
   0.29 s to 0.03 s per checkpoint of a million cells, restores exactly and loses nothing at exit, for one more
@@ -31,7 +25,7 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
   the code; four gaps in the tests, found from the rest, are closed, among them a corrupt message placing a
   behaviour one past its agent's last and the whole text of the schema's JSON. No defect in the library was
   found. Recommended by hand before a release, not as a gate. It does not cover failing writes or a full
-  disk; testing those by other means found the defect above.
+  disk; testing those by other means found the defect corrected in 0.5.1.
 - Where the road to 1.0.0 stands on 26 December 2026 (`docs/VERSIONS.md`): BioDynaMo's consortium named
   standardised input and output among its priorities for 2027–2029, and merging the fork's v1.7 into
   BioDynaMo's release has begun; abm-io's plan is unchanged. The interface proposed on 15 December 2026 for a
@@ -53,6 +47,32 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
   type and its bases that would share a field name, such as `foo` and `foo_` or a member shadowing its
   base's, naming both, unless the side file omits one; until now only the schema check at run time
   caught them. The reasons for dropping BioDynaMo's trailing underscore are now recorded.
+
+## 0.5.1 — 26 December 2026
+
+DOI [10.5281/zenodo.25660495](https://doi.org/10.5281/zenodo.25660495).
+
+One correction to 0.5.0, which everyone who writes checkpoints should take. **A checkpoint cut short by a
+full disk could be accepted**, and `latest` moved to a file that cannot be read. The defect is in 0.3.0,
+0.4.0 and 0.5.0.
+
+`CheckpointWriter::Close` ignored HDF5's answer when closing the file, which is when HDF5 writes much of it.
+It now has everything written out and checked before the part takes its name, and returns `kIo`
+otherwise; the previous checkpoint stays in force, and the state can be saved again, there or elsewhere.
+Nothing else changes: neither a format nor an interface, and 0.5.0 and 0.5.1 read each other's files.
+
+**If a store was hit**, its older checkpoints are whole: write the name of the previous one into `latest`
+(`{"abmio_pointer": 1, "checkpoint": "…"}`), or restore from it directly.
+
+**Decisions:** entry 10, whose promise this restores. **Measurements:** *A disk that fills up*: with the
+size of files limited at 60 points, a part of 1,000 agents was accepted cut at 59 of them, one of 300,000 at 7; after the
+correction, at none. New tests cut parts at 41 sizes and fail each write and each `fsync` in turn.
+
+**Known limitations:** those of 0.5.0. HDF5 1.10.10 crashes when a process ends after a file could not be
+closed, in its own clean-up; HDF5 2.3.0 does not.
+
+This version was made from the tag `v0.5.0`, on the branch `maint/0.5`, because `main` already held changes
+to an interface, which a patch version may not carry.
 
 ## 0.5.0 — 13 December 2026
 

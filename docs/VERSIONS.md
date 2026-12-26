@@ -16,6 +16,7 @@ project: validating against a real simulator is part of what 1.0.0 means, not of
 | 0.3.0 | Checkpoints: the writer and the reader, the layout of `docs/INTEGRATION.md`, chunk-bounded memory, the manifest and the visibility rule, the strict resume | 2 | released 21 November 2026 |
 | 0.4.0 | Checkpoints of real models, and abm-io as a package: enumerations, maps, nested records and lists of behaviours in checkpoints; the reader's check of format and version; install rules and `find_package(abmio)`; abm-io's half of the BioDynaMo adapter, BioDynaMo's types and the `abm-gen` build step, tested on the fork's headers | 2, and 5 and 6 in part | released 13 December 2026 |
 | 0.5.0 | Structures and identifiers: networks in checkpoints, checked on writing and reading; the next identifier of every space, agents included; identifier columns shuffled before LZ4; small tables without whole chunks | 2, and the note on structures (not a milestone) | released 13 December 2026 |
+| 0.5.1 | A correction: a checkpoint cut short by a full disk is refused instead of accepted | | released 26 December 2026, from `maint/0.5` |
 | 0.6.0 | Exchange as a library API on the schema, with delta encoding per neighbour, behind a transport interface (#84) | 3 | next |
 | 0.7.0 | Visualization files: VTKHDF for agents and continuum fields | 4 | |
 | 0.8.0 | Adapters: the rest of BioDynaMo's (the fork's half), PhysiCell by hand, MultiCellDS in and out | 5 | |
@@ -89,7 +90,10 @@ The numbers appear in four places and must agree. The checklist:
    `docs/FINDINGS.md`. This section is the release's description, and is what Zenodo preserves.
 4. `.zenodo.json`: nothing version-specific, but check the authors and the related identifiers.
 
-Then tag `vx.y.z` on `main`, create the GitHub release with the changelog section as its body, and let the
+A patch version is made on a branch `maint/x.y`, started at the tag it corrects, when `main` already holds
+what a patch version may not carry; the correction goes to `main` as well.
+
+Then tag `vx.y.z` on `main`, or on that branch, create the GitHub release with the changelog section as its body, and let the
 Zenodo integration mint the DOI. `CITATION.cff` keeps the concept DOI, which resolves to the newest
 version; a release's own DOI appears on Zenodo afterwards.
 
