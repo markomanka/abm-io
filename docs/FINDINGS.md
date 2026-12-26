@@ -505,6 +505,51 @@ self-description, which abm-io's files get from HDF5 and its exchange deliberate
 claim zero-copy reads; its specification is marked "v1 DRAFT-1" and its speed figures are the vendor's own.
 Worth a second look only if a streaming or remote interface (for in-situ visualization, say) is ever designed.
 
+## Other work read, 26 December 2026
+
+**Gell**, a simulator of cells that runs wholly on a GPU [8]; read with its code at `8dbef19`. Its solver
+(forces between neighbours, diffusion) is a simulator's business, not abm-io's. Two things concern abm-io.
+
+*The byte shuffle on a real model's columns.* Gell publishes the final state of its tumour spheroid: 914,093
+cells, seven columns of single-precision numbers and one of six phases. They were taken from its CSV files
+and compressed in chunks of 16,384 rows, as before (*Identifier columns: a byte shuffle before LZ4*). Bytes
+per cell, all eight columns:
+
+| Order of the rows | LZ4 | Shuffle, then LZ4 |
+| --- | --- | --- |
+| As saved: nearly Morton order, since Gell sorts its cells by position | 26.7 | 21.2 |
+| Sorted in Morton order | 26.4 | 21.3 |
+| Random | 28.2 | 24.0 |
+
+The shuffle took 21 % off, and every column shrank, the phases too. That is unlike the segments' radius
+above, which it enlarged, so whether to shuffle a column cannot follow from its type alone. Sorting by
+position saved 2.7 bytes a cell with the shuffle, and would cost as much or more wherever it scatters the
+identifiers: a column of consecutive ones takes 0.06 bytes a row, one in random order 3.0. Decision 17,
+identifier columns only, is unchanged. Before it is reopened for other columns: true double precision, more
+than one model, and the speed of writing.
+
+*What a state holds.* Gell sorts its array of cells again at every mechanical step and gives them no
+identifier, so a cell's place in the array says nothing of which cell it is. Its files leave out the
+previous step's force, which its integrator uses, each cell's clock, and the states of its random numbers,
+which belong to places in the array and not to cells. A run cannot be resumed from them. A GPU simulator
+that used abm-io would have to declare all three.
+
+Its code has no licence file at that commit, though the paper is CC BY: ideas may be taken from the paper,
+code not from the repository. Its reported speed-up, about 150 times, compares a GPU with a four-core CPU.
+
+**Rattle**, a Rust-like language whose programs are proved down to the processor's instructions, published
+on 17 December 2026 [9]; its documents read at `3237c14`, nothing built. Considered in place of Rust for the
+decoders (entry 6 of [RATIONALE.md](RATIONALE.md)), and **not suitable today**: a program that foreign code
+calls into must be built with its proofs off, and such builds guarantee nothing, not even memory safety,
+while abm-io's decoders exist to be called from C++. It also targets x86-64 Linux alone, and describes
+itself as a research preview, not maintained and not for production. To look at again if proofs come to
+cover libraries called from C, on ARM and macOS too. (The assistant that read it is made by the company that
+made Rattle.)
+
+Worth keeping from it: its verified zlib is held to a short, slow decoder that states what the format means.
+abm-io's formats could have one, against which the C++ and Rust decoders are compared. Entry 6 stands: the
+benchmark on the dedicated machine decides.
+
 ## NEST: what a restart would take
 
 Assessed on 14 December 2026 and checked against NEST's documentation on 26 December 2026; not measured.
@@ -684,3 +729,7 @@ compressing thread on a spare core asks the same thing. With no CPU to spare it 
    26 December 2026.
 7. Denisov A, Pankevich S. *Mull It Over: Mutation Testing Based on LLVM.* IEEE ICSTW 2018, 25–31.
    https://doi.org/10.1109/ICSTW.2018.00024; https://github.com/mull-project/mull
+8. Du J, Zhou Y, Jin L, Sheng K. *Gell: A GPU-powered 3D hybrid simulator for large-scale multicellular
+   system.* PLoS ONE 18(7): e0288721 (2023). https://doi.org/10.1371/journal.pone.0288721;
+   https://github.com/PhantomOtter/Gell
+9. Anthropic. *Rattle* (research preview). https://github.com/anthropics/rattle, read 26 December 2026.
