@@ -253,6 +253,44 @@ include directories and definitions. On headers that reach the compiler's intrin
 `CXX` must be a Clang of libclang's major version. The two functions' names, arguments and outputs are
 the interface the two repositories share, and change only by a pair of pull requests.
 
+## Members by name, for other tools (proposed, 26 December 2026)
+
+Not built, and not to be built unless the people who own the tool agree. A standalone VTK exporter for
+BioDynaMo (sportokalidis/biodynamo pull request #50, commit `28a4193`, December 2026) finds the members it
+writes through BioDynaMo's current class dictionary, asking three things: the class with a given name; a
+member's byte offset and type; and the class of a given agent. Since 15 December 2026 abm-io has proposed
+that these three questions go through a small interface in BioDynaMo, free of the dictionary, with two
+implementations side by side: today's, moved; and one built from the descriptions this generator writes,
+compiled only when abm-io is found.
+
+```cpp
+class AgentMembers {
+ public:
+  virtual ~AgentMembers() = default;
+  virtual const std::type_info* FindType(const std::string& name) const = 0;  // nullptr if unknown
+  virtual bool FindMember(const std::type_info& type, const std::string& member, Member* out) const = 0;
+};
+```
+
+Agents are dispatched on `std::type_index(typeid(*agent))`. What a `Member` carries is the choice:
+
+- **Option A, an accessor (abm-io's preference).** `Member` holds the name, the scalar type, the number of
+  components (1, or N for `MathArray<T, N>`) and a function `double(const Agent*, int component)`. The
+  dictionary-backed implementation wraps the offset it already has; the description-backed one wraps the
+  pointer to member from `Visit`, after a `static_cast` to the derived class. No byte offset crosses the
+  interface. Lookup stays where it is, when the exporter is constructed, so an unknown member still stops a
+  run at its start. The cost is one indirect call per agent and member.
+- **Option B, offsets.** `Member` keeps its byte offset, and only the two lookups move behind the interface.
+  Descriptions hold pointers to members, and `offsetof` is only conditionally supported on polymorphic
+  classes such as `bdm::Cell`, so the description-backed side would compute each offset from the first live
+  agent of a type; lookup, and the report of an unknown member, would move to the first exported step.
+
+Either way, names follow decision 19: the exporter's settings would accept `diameter` and `diameter_` for
+the same member. What abm-io would supply is the description-backed implementation, written against this
+generator's `TypeTraits`; the interface and the exporter stay in BioDynaMo, with their owners. The
+descriptions also carry units and enumerators, which the exporter could write as metadata; whether its
+output later shares the VTKHDF writing planned for abm-io 0.7.0 is the exporter's owners' question.
+
 ## Testing
 
 - **In abm-io's CI:** `tests/generator` holds a miniature BioDynaMo (its macros, its own types, classes with
