@@ -7,6 +7,11 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- Mutation testing with Mull, evaluated (`docs/FINDINGS.md`): the tests noticed 86 % of 1,269 small changes to
+  the code; four gaps in the tests, found from the rest, are closed, among them a corrupt message placing a
+  behaviour one past its agent's last and the whole text of the schema's JSON. No defect in the library was
+  found. Recommended by hand before a release, not as a gate. It does not cover failing writes or a full
+  disk, which no test reaches yet.
 - Where the road to 1.0.0 stands on 26 December 2026 (`docs/VERSIONS.md`): BioDynaMo's consortium named
   standardised input and output among its priorities for 2027–2029, and merging the fork's v1.7 into
   BioDynaMo's release has begun; abm-io's plan is unchanged. The interface proposed on 15 December 2026 for a

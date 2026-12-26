@@ -523,6 +523,52 @@ neurons and connections, months for a complete checkpoint. What abm-io would off
 format for networks, which SONATA and NWB already provide. GPL-2.0-or-later code can be combined with
 Apache 2.0 code under GPLv3 (not legal advice). To be raised with NEST's developers only after abm-io 1.0.
 
+## Mutation testing with Mull: what it finds, and what it cannot
+
+Evaluated on 26 December 2026 with Mull 0.40.0 (Apache 2.0, [7]) and Ubuntu 24.04's Clang 18.1.3, on `d404e86`, in
+a sandbox with two cores. Mull makes small changes to the compiled code (`<` to `<=`, `==` to `!=`, a call
+removed), runs the tests against each, and reports the changes no test noticed. Line coverage says that a
+line ran; this says whether a test would have failed had the line been wrong.
+
+**Result.** 1,269 changes to lines the unit and HDF5 tests reach (operators `cxx_default`, `cxx_logical` and
+`cxx_remove_void_call`, on `src/` and `include/`). The tests noticed 1,097 (86 %); 7 more only under the
+address and undefined-behaviour sanitizers, which CI runs. Of the 165 left, those of the exchange, the codecs,
+the schema and the manifest were read one by one. Most cannot matter: a buffer grown one step early, a limit
+of 2 GB no test should reach, a check another check repeats. No defect in the library was found. Four gaps in
+the tests were, now closed, which accounts for 18 more changes noticed:
+
+- a behaviour in a corrupt message placed one past its agent's last. The code refuses it; no test would have
+  noticed had it not, and it would have written outside the agent's list;
+- `Unpack` promises an empty view after an error, and nothing checked it;
+- the schema's JSON text, which is part of the file format, was checked only for escaping: its kinds, terms
+  and separators could have changed unnoticed. The whole text of a schema is now compared;
+- numbers written `00` and `09` in a manifest, and names holding `z` or `Z`, were not tried.
+
+**What must be known to run it.** Each of these gave wrong results here before it was understood:
+
+- *Two workers, one file name.* The HDF5 tests write to fixed names in the temporary directory, so two
+  processes locked each other out and 927 of 931 changes looked noticed. Each process needs its own
+  `TEST_TMPDIR`.
+- *A wrapper must not be a shell script.* Mull selects a change by an environment variable whose name holds
+  `:` and `/`; `dash` drops such names, and 918 of 931 changes looked unnoticed.
+- *A removed size check can ask for all the memory there is*, and did. The runner needs a memory limit.
+- *`cxx_remove_void_call` can remove a destructor and report the call on the same line.* Four "removed"
+  `push_back` in `src/records.cc` were reported unnoticed; removing one by hand fails the tests at once.
+  Its reports are to be checked by hand. None of this kind was seen among the comparison operators'.
+
+**Cost.** 2 min 20 s to build and about 20 min to run, on two cores.
+
+**Recommended: by hand, not a gate.** Run it before a release and when a decoder changes, and read what is
+left. As a check on every pull request it would block merges on changes that cannot matter, and a threshold
+on the score would invite tests written for the score. Mull can limit itself to the lines of a diff
+(`gitDiffRef`), which is the form to try first should it ever join CI. The pinned Clang matters: each Mull package
+is built for one LLVM version.
+
+**What Mull does not do is inject faults at run time**, though it describes itself as a fault injection tool:
+it alters abm-io's code, not the system's answers. That is the larger gap. No test reaches the error paths of
+`src/durable.cc`: a full disk, a `write` or an `fsync` that fails. A checkpoint that fails there must leave
+the previous one in force, which is entry 10's promise, tested so far only against killed writers.
+
 ## References
 
 1. Ntiniakou T, Osborne J, Zhao J, et al. *Open Benchmarking for Cell-Based Multiscale Models: Lessons from a
@@ -539,3 +585,5 @@ Apache 2.0 code under GPLv3 (not legal advice). To be raised with NEST's develop
 6. NEST Initiative. *Store and restore a network simulation* (PyNEST example `store_restore_network.py`).
    https://nest-simulator.readthedocs.io/en/main/auto_examples/store_restore_network.html, read
    26 December 2026.
+7. Denisov A, Pankevich S. *Mull It Over: Mutation Testing Based on LLVM.* IEEE ICSTW 2018, 25–31.
+   https://doi.org/10.1109/ICSTW.2018.00024; https://github.com/mull-project/mull
