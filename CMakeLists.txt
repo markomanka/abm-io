@@ -252,6 +252,21 @@ if(ABMIO_BUILD_BENCHMARKS)
                WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
       set_tests_properties(matrix_mock.smoke PROPERTIES LABELS bench TIMEOUT 120)
     endif()
+    # Write-behind checkpoints (docs/LATENCY.md, experiment 3). The tests run
+    # it small and check that every restore is exact, that the last checkpoint
+    # asked for is published before the run ends, and that a run killed while
+    # one is being written leaves a whole checkpoint; not its timings.
+    add_executable(write_behind bench/write_behind.cc)
+    target_link_libraries(write_behind PRIVATE abmio abmio_flags Threads::Threads)
+    if(ABMIO_BUILD_TESTS)
+      foreach(mode sync behind)
+        add_test(NAME write_behind.smoke_${mode}
+                 COMMAND ${CMAKE_COMMAND} -DBENCH=$<TARGET_FILE:write_behind> -DMODE=${mode}
+                         -DDIR=${CMAKE_CURRENT_BINARY_DIR}/write_behind_${mode}
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/bench/write_behind_smoke.cmake)
+        set_tests_properties(write_behind.smoke_${mode} PROPERTIES LABELS bench TIMEOUT 120)
+      endforeach()
+    endif()
   endif()
 endif()
 

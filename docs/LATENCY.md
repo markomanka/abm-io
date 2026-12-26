@@ -73,7 +73,19 @@ sums taken in a fixed order. The test is experiment 2.
    from another thread: the distribution of compute steps, the time to a published checkpoint, how busy the
    writing thread is, and restored states compared for identity. A run stopped right after a checkpoint is
    requested must still publish it, so the simulation waits for the writer at exit. It decides whether
-   abm-io offers write-behind, and what its memory costs against the chunk-bounded writer.
+   abm-io offers write-behind, and what its memory costs against the chunk-bounded writer. The rule, fixed on
+   26 December 2026 before any run (by judgement, as in experiment 1): with a core to spare, it is offered if
+   every restore is identical and the last checkpoint requested is published, what checkpoints add to the run
+   is at most half of what they add when written synchronously, and the median step taken while one is being
+   written is at most 10% longer than the median quiet step. Its memory is reported, without a threshold.
+   Status: run on 26 December 2026 on a shared two-CPU virtual machine (`bench/write_behind.cc`; results in
+   FINDINGS.md, *Checkpoints written behind the simulation*). Every restore was exact and every last checkpoint
+   published; the simulation's wait fell from 0.29 s to 0.03 s per checkpoint, for one more copy of the state;
+   but the steps taken meanwhile were as fast as quiet ones in some series and half as long again in others,
+   on the same machine. Not decided: to be run again on the dedicated machine, with experiment 1. Still to
+   weigh then: a copy of columns, which a library can make for any type, costs four times the objects' copy.
+   An alternative not tried: a forked process, whose copy the operating system makes page by page as the
+   simulation writes; forking a process that has threads or MPI is what speaks against it.
 4. **Exchange tails.** The exchange benchmark (0.6.0) reports, per rank and per step, the 99th percentile and the
    maximum of packing, transfer and unpacking, not only time per agent.
 5. **Borrow or build.** VeloC writes checkpoints to node-local storage and flushes them to external storage

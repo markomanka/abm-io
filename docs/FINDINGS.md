@@ -569,6 +569,67 @@ it alters abm-io's code, not the system's answers. That is the larger gap. No te
 `src/durable.cc`: a full disk, a `write` or an `fsync` that fails. A checkpoint that fails there must leave
 the previous one in force, which is entry 10's promise, tested so far only against killed writers.
 
+## Checkpoints written behind the simulation: the first run
+
+Experiment 3 of [LATENCY.md](LATENCY.md), run on 26 December 2026 with `bench/write_behind.cc`, on a shared
+virtual machine with two CPUs (Xeon, 2.1 GHz; Ubuntu 24.04, HDF5 1.10.10, GCC 13): indicative, not a
+measurement on a dedicated machine. A million cells with a list of neighbours each, 124 MB of checkpointed state, a
+68 MB file with LZ4, a checkpoint every ten steps for sixty steps, through abm-io's store with its `fsync`.
+*Synchronous*: the simulation writes. *Behind*: it copies its state at the step boundary and goes on, while
+another thread writes and publishes the copy; one copy exists at a time, and a run ends only once its last
+checkpoint is published.
+
+**Exactness holds.** In every run the last checkpoint requested was published and was restored bit for bit;
+in runs of 25 steps, restored at step 20 and continued, the end was the uninterrupted run's. Twenty runs killed as soon as they
+had asked for a checkpoint left the previous one in force, each restored exactly.
+
+**What the simulation waits for** falls from 0.28–0.30 s per checkpoint to 0.025–0.03 s, the copy (0.08–0.09 s the first
+time, when its memory is allocated), plus about 0.2 s once, at the end, for the last one. A checkpoint is
+published about 0.03 s later than when written synchronously.
+
+**What the run as a whole gains, and the steps taken meanwhile**, against the rule fixed beforehand (at most
+half the added time; steps at most 10 % longer). Medians; each row its own series, runs of the three modes
+interleaved:
+
+| Step; CPUs | Runs | Added, synchronous | Added, behind | Behind over synchronous | Step while writing over quiet step |
+| --- | --- | --- | --- | --- | --- |
+| 0.03 s; one to spare | 3 | 1.72 s | 0.52 s | 30 % | 1.00–1.03 |
+| 0.20 s; one to spare | 3 | 1.38 s | 0.70 s | 51 % | 1.00–1.01 |
+| the same, again | 8 | 1.67 s | 0.58 s | 35 % | 0.98–1.56 |
+| the same, again | 8 | 1.72 s | 0.99 s | 58 % | 1.40–1.59 |
+| the same, again | 8 | 1.71 s | 0.69 s | 40 % | 1.38–1.59 |
+| the same, threads pinned | 8 | 1.56 s | 0.88 s | 57 % | 1.43–1.56 |
+| 0.02 s; none to spare | 3 | 1.77 s | 1.43 s | 81 % | 1.7–1.9 |
+| 0.10 s; none to spare | 3 | 1.75 s | 1.12 s | 64 % | 1.4–1.5 |
+
+The 0.20 s case was repeated because its first result fell on the threshold while runs without checkpoints
+differed by 0.25 s among themselves; all its series are given. The slowing of the steps comes and goes from
+one series to the next. Pinning does not remove it, and the hypervisor reported almost no time taken away.
+Two processes that only compute did not slow each other (about 0.20 s a step, alone or together); a computing
+process beside a *separate* process writing checkpoints did, at times (steps up to 0.27–0.31 s). So it comes
+from what the two CPUs of this machine share while one of them writes, not from the thread living inside the simulation;
+which resource it is was not determined.
+
+**What it costs in memory:** one whole copy of the state, 336 MiB at the peak against 186, where the
+synchronous writer stays bounded by the chunk.
+
+**The copy a library could make is dearer.** The benchmark copies its own objects, 0.03 s on one thread. abm-io cannot
+copy a simulator's agents, which live behind pointers in types of its own; what it can copy, for any
+described type, is their columns, with the collector the writer already has. That took 0.10–0.12 s for the
+same cells on one thread (0.13–0.16 s the first time): the simulation's wait would fall to about 40 % of the synchronous
+one rather than to 10 %, unless the collector is made faster or shared among threads.
+
+**HDF5 is entered by one thread at a time.** Ubuntu's 1.10.10 and conda-forge's 2.3.0 both report
+themselves thread-safe, which HDF5 achieves with one lock around the whole library: a simulation that writes
+a visualization file while a checkpoint is being written behind it is safe, and waits. A build without that lock
+would need abm-io to refuse the combination; `H5is_library_threadsafe` tells them apart.
+
+**What this decides and what not.** The first clause of the rule holds. The second held in three of the six
+series with a CPU to spare, and the third in two of the six. So **write-behind is not offered on this
+evidence, and not rejected either**: the clause that fails depends on the machine, and this one is not steady
+enough to settle it. The question goes, unchanged, to the dedicated machine, together with experiment 1, whose
+compressing thread on a spare core asks the same thing. With no CPU to spare it gains little, on any reading.
+
 ## References
 
 1. Ntiniakou T, Osborne J, Zhao J, et al. *Open Benchmarking for Cell-Based Multiscale Models: Lessons from a
