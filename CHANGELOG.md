@@ -7,6 +7,12 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- Write-behind checkpoints, first run (`docs/LATENCY.md`, experiment 3; `bench/write_behind.cc`; results in
+  `docs/FINDINGS.md`): copying the state and writing it from another thread cuts the simulation's wait from
+  0.29 s to 0.03 s per checkpoint of a million cells, restores exactly and loses nothing at exit, for one more
+  copy of the state in memory; but on the shared machine used, the steps taken meanwhile were at times half as
+  long again, beyond the 10 % fixed beforehand. Not decided until it is run on the dedicated machine; nothing
+  in the library changes. Two tests, `write_behind.smoke_*`, check exactness, exit and a killed run.
 - Mutation testing with Mull, evaluated (`docs/FINDINGS.md`): the tests noticed 86 % of 1,269 small changes to
   the code; four gaps in the tests, found from the rest, are closed, among them a corrupt message placing a
   behaviour one past its agent's last and the whole text of the schema's JSON. No defect in the library was
