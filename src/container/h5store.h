@@ -47,12 +47,13 @@ class Id {
   }
   bool ok() const { return id_ >= 0; }
   hid_t get() const { return id_; }
-  void Reset() {
-    if (id_ >= 0 && closer_ != nullptr) {
-      closer_(id_);
-    }
+  /// Closes it, and says whether HDF5 did; true when there was nothing open.
+  bool Close() {
+    const bool closed = id_ < 0 || closer_ == nullptr || closer_(id_) >= 0;
     id_ = -1;
+    return closed;
   }
+  void Reset() { Close(); }
 
  private:
   hid_t id_ = -1;
@@ -69,6 +70,15 @@ struct ColumnLayout {
 /// on failure, here and in every function below.
 Status CreateFile(const std::string& path, Id* file, std::string* why);
 Status OpenFile(const std::string& path, Id* file, std::string* why);
+
+/// Writes out everything HDF5 still holds in memory for the file and the
+/// objects open in it. HDF5 keeps chunks and metadata until a flush or a
+/// close, so a full disk may show only here. Call it with every column still
+/// open: closing one whose data cannot be written loses the error.
+Status FlushFile(hid_t file, const std::string& path, std::string* why);
+/// Closes a file whose columns and groups are already closed, and reports a
+/// failed write, which Id's own destructor could not.
+Status CloseFile(Id* file, const std::string& path, std::string* why);
 
 /// Opens the group at `path` below `parent`, creating it and any group on the
 /// way when `create` is set.

@@ -567,7 +567,43 @@ is built for one LLVM version.
 **What Mull does not do is inject faults at run time**, though it describes itself as a fault injection tool:
 it alters abm-io's code, not the system's answers. That is the larger gap. No test reaches the error paths of
 `src/durable.cc`: a full disk, a `write` or an `fsync` that fails. A checkpoint that fails there must leave
-the previous one in force, which is entry 10's promise, tested so far only against killed writers.
+the previous one in force, which is entry 10's promise, tested so far only against killed writers. (Tested the
+same day: next section. It did not hold.)
+
+## A disk that fills up: the promise that did not hold
+
+Found on 26 December 2026, while writing tests for the gap above. **A checkpoint cut short by a full disk could
+be accepted, and `latest` moved to a file that cannot be read.** Present since checkpoints exist: 0.3.0, 0.4.0
+and 0.5.0.
+
+**How.** HDF5 keeps chunks and metadata in memory and writes them when a dataset or the file closes, so a
+write can fail for the first time at that moment. `CheckpointWriter::Close` closed them without looking at
+what HDF5 answered, then flushed the cut file, gave it its final name and reported success; the manifest,
+which records the size the file has, agreed with it. The manifest and the pointer are small, and fit where
+the part did not.
+
+**How often.** With the size of files limited at 60 points between nothing and the whole: a part of
+1,000 agents (37 kB, all held in memory until the close) was accepted cut at 59 of them, one of 300,000
+(7.2 MB) at 7 of them. At the other points it was refused, as it should be. The same with HDF5 1.10.10 and
+2.3.0. The older checkpoints stayed on disk and whole: a store hit by this is repaired by pointing `latest`
+at the one before.
+
+**The fix.** `Close` has HDF5 write out all it holds while the columns are still open, and checks that answer
+and the file's own close; only then does the part take its name. The files keep their format and size, but
+not their exact bytes, since HDF5 now places some blocks in another order; two writes of the same state still
+give the same bytes.
+
+**What tests it** (`tests/disk_failure_test.cc`): parts cut at 41 sizes, the last one byte short; each single write
+of HDF5 failing in turn (Linux); each of the six `fsync` failing in turn; the next checkpoint in the same process
+after a failure. The first two fail on the code before the fix.
+
+- When the last `fsync` fails, the new checkpoint is whole and visible and `CommitCheckpoint` still reports
+  an error: it cannot promise that the pointer outlives a power cut. Calling it again is safe.
+- A refused checkpoint leaves its `.tmp` file, which takes room on a disk that has none. Saving under the same name
+  replaces it; otherwise the caller may delete the directory.
+- **HDF5 1.10.10 crashes when the process ends** if a file could not be closed (a segmentation fault in its own
+  clean-up, after everything else has run); 2.3.0 does not. Checkpoints written after the failure, in the same
+  process, are good with both. abm-io cannot prevent it from outside HDF5.
 
 ## Checkpoints written behind the simulation: the first run
 
