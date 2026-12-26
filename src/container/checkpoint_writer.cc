@@ -521,16 +521,25 @@ Status CheckpointWriter::Close(std::string* why) {
       return s;
     }
   }
-  // The columns close before the file does.
-  impl_->tables.clear();
   h5::StringColumn schema;
   Status s =
       h5::StringColumn::Create(impl_->file.get(), "schema", 1, &schema, why);
   if (s == Status::kOk) {
     s = schema.Append({ToJson(impl_->schema)}, why);
   }
+  // Everything reaches the file here, while the columns are still open, so
+  // that a disk that fills up is reported and not only lost.
+  if (s == Status::kOk) {
+    s = h5::FlushFile(impl_->file.get(), impl_->temporary, why);
+  }
+  // The columns close before the file does.
+  impl_->tables.clear();
   schema = h5::StringColumn();
-  impl_->file.Reset();
+  if (s != Status::kOk) {
+    impl_->file.Reset();
+    return s;
+  }
+  s = h5::CloseFile(&impl_->file, impl_->temporary, why);
   if (s != Status::kOk) {
     return s;
   }

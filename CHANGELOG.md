@@ -7,6 +7,12 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- **Fixed: a checkpoint cut short by a full disk could be accepted**, and `latest` moved to a file that cannot
+  be read, in 0.3.0, 0.4.0 and 0.5.0. `CheckpointWriter::Close` ignored HDF5's answer when closing the file,
+  which is when it writes much of it. It now has everything written out and checked before the part takes its name,
+  and returns `kIo` otherwise; the previous checkpoint stays in force. Formats and interfaces are unchanged.
+  Tested by cutting parts at every size and failing each write and each `fsync` in turn
+  (`docs/FINDINGS.md`, *A disk that fills up*).
 - Write-behind checkpoints, first run (`docs/LATENCY.md`, experiment 3; `bench/write_behind.cc`; results in
   `docs/FINDINGS.md`): copying the state and writing it from another thread cuts the simulation's wait from
   0.29 s to 0.03 s per checkpoint of a million cells, restores exactly and loses nothing at exit, for one more
@@ -17,7 +23,7 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
   the code; four gaps in the tests, found from the rest, are closed, among them a corrupt message placing a
   behaviour one past its agent's last and the whole text of the schema's JSON. No defect in the library was
   found. Recommended by hand before a release, not as a gate. It does not cover failing writes or a full
-  disk, which no test reaches yet.
+  disk; testing those by other means found the defect above.
 - Where the road to 1.0.0 stands on 26 December 2026 (`docs/VERSIONS.md`): BioDynaMo's consortium named
   standardised input and output among its priorities for 2027–2029, and merging the fork's v1.7 into
   BioDynaMo's release has begun; abm-io's plan is unchanged. The interface proposed on 15 December 2026 for a

@@ -154,6 +154,20 @@ Status OpenFile(const std::string& path, Id* file, std::string* why) {
                     : Fail(Status::kIo, why, "cannot open " + path);
 }
 
+Status FlushFile(hid_t file, const std::string& path, std::string* why) {
+  return H5Fflush(file, H5F_SCOPE_GLOBAL) >= 0
+             ? Status::kOk
+             : Fail(Status::kIo, why,
+                    "cannot write all of " + path + " to disk (is it full?)");
+}
+
+Status CloseFile(Id* file, const std::string& path, std::string* why) {
+  return file->Close()
+             ? Status::kOk
+             : Fail(Status::kIo, why,
+                    "cannot finish writing " + path + " (is the disk full?)");
+}
+
 Status Group(hid_t parent, const std::string& path, bool create, Id* group,
              std::string* why) {
   if (Exists(parent, path)) {
