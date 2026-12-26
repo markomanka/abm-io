@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.20)
-project(abmio VERSION 0.5.0 LANGUAGES CXX)
+project(abmio VERSION 0.5.1 LANGUAGES CXX)
 # PROJECT_IS_TOP_LEVEL arrives with CMake 3.21; this is the same test.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
   set(ABMIO_TOP_LEVEL ON)
@@ -156,6 +156,12 @@ if(ABMIO_BUILD_TESTS)
     target_include_directories(abmio_hdf5_tests PRIVATE src)
     target_link_libraries(abmio_hdf5_tests PRIVATE abmio abmio_h5binding GTest::gtest_main abmio_flags)
     gtest_discover_tests(abmio_hdf5_tests DISCOVERY_TIMEOUT 120 PROPERTIES LABELS container)
+    # Writes that fail: a full disk, a failing fsync, one failed write. In a
+    # program of their own, which replaces fsync and pwrite with its own.
+    add_executable(abmio_disk_failure_tests tests/disk_failure_test.cc)
+    target_include_directories(abmio_disk_failure_tests PRIVATE src)
+    target_link_libraries(abmio_disk_failure_tests PRIVATE abmio GTest::gtest_main abmio_flags ${CMAKE_DL_LIBS})
+    gtest_discover_tests(abmio_disk_failure_tests DISCOVERY_TIMEOUT 120 PROPERTIES LABELS container)
   endif()
   if(ABMIO_RUST_CODEC)
     # The Rust decoder of milestone R: built by cargo, linked as a static

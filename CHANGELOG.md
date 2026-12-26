@@ -5,7 +5,29 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 [docs/FINDINGS.md](docs/FINDINGS.md). The plan for the numbers themselves is in
 [docs/VERSIONS.md](docs/VERSIONS.md).
 
-## Unreleased
+## 0.5.1 — 26 December 2026
+
+One correction to 0.5.0, which everyone who writes checkpoints should take. **A checkpoint cut short by a
+full disk could be accepted**, and `latest` moved to a file that cannot be read. The defect is in 0.3.0,
+0.4.0 and 0.5.0.
+
+`CheckpointWriter::Close` ignored HDF5's answer when closing the file, which is when HDF5 writes much of it.
+It now has everything written out and checked before the part takes its name, and returns `kIo`
+otherwise; the previous checkpoint stays in force, and the state can be saved again, there or elsewhere.
+Nothing else changes: neither a format nor an interface, and 0.5.0 and 0.5.1 read each other's files.
+
+**If a store was hit**, its older checkpoints are whole: write the name of the previous one into `latest`
+(`{"abmio_pointer": 1, "checkpoint": "…"}`), or restore from it directly.
+
+**Decisions:** entry 10, whose promise this restores. **Measurements:** *A disk that fills up*: with the
+size of files limited at 60 points, a part of 1,000 agents was accepted cut at 59 of them, one of 300,000 at 7; after the
+correction, at none. New tests cut parts at 41 sizes and fail each write and each `fsync` in turn.
+
+**Known limitations:** those of 0.5.0. HDF5 1.10.10 crashes when a process ends after a file could not be
+closed, in its own clean-up; HDF5 2.3.0 does not.
+
+This version was made from the tag `v0.5.0`, on the branch `maint/0.5`, because `main` already held changes
+to an interface, which a patch version may not carry.
 
 ## 0.5.0 — 13 December 2026
 
