@@ -30,12 +30,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Text needs no Mac, and Macs are few (docs/QUALITY-GATES.md, "Platforms").
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    outputs:
+      only-documentation: ${{ steps.look.outputs.only-documentation }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: look
+        run: echo "only-documentation=$(scripts/ci/only-documentation.sh "$GITHUB_EVENT_NAME")" | tee -a "$GITHUB_OUTPUT"
+
   build-test:
     name: Build and test (conda-forge, ${{ matrix.os }})
+    needs: changes
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.event_name == 'schedule' || inputs.newest_macos) && '["macos-26"]' || '["ubuntu-24.04", "macos-15"]') }}
+        os: ${{ fromJSON((github.event_name == 'schedule' || inputs.newest_macos) && '["macos-26"]' || needs.changes.outputs.only-documentation == 'true' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
