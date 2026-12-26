@@ -7,6 +7,12 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- Where the road to 1.0.0 stands on 26 December 2026 (`docs/VERSIONS.md`): BioDynaMo's consortium named
+  standardised input and output among its priorities for 2027–2029, and merging the fork's v1.7 into
+  BioDynaMo's release has begun; abm-io's plan is unchanged. The interface proposed on 15 December 2026 for a
+  standalone VTK exporter to look up agent members without BioDynaMo's class dictionary, option A preferred,
+  is recorded in `docs/GENERATOR.md`; nothing is built until its owners agree. `docs/FINDINGS.md` records
+  what a restart of NEST would take.
 - Notes of 15–17 December 2026 (`docs/FINDINGS.md`, *Other work read*): a BioDynaMo model that restarts by
   replay because BioDynaMo's current backup does not store one of its containers, and the state hash it uses,
   a cheap test of exact restarts; a user's request for distributed BioDynaMo (discussion #452); why lookups by

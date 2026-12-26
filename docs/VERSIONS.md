@@ -36,6 +36,17 @@ would have had `find_package(abmio 0.4)` accept a build that was not 0.4.0. So 0
 what had arrived, and the plan moved up by one again: exchange is 0.6.0, visualization 0.7.0, adapters
 0.8.0, packaging 0.9.0.
 
+**Where the road to 1.0.0 stands, 26 December 2026.** The first promise below needs a released BioDynaMo
+that saves and restores through abm-io. At the BioDynaMo consortium meeting of 15 December 2026 the fork
+(`markomanka/biodynamo`) was presented as a candidate for technical review, BioDynaMo's current dependency
+was said to remain in its core input and output and in its reflection while a replacement is developed, and
+standardised input and output was named among the consortium's priorities for 2027–2029. On 26 December
+2026 the consortium's chair reported that work had begun on merging the fork's v1.7 into BioDynaMo's
+official release. abm-io's plan does not change: each version above is delivered and tested here, and
+validation inside a released BioDynaMo remains part of what 1.0.0 means. For 0.7.0, a standalone VTK
+exporter now exists in a contributor's fork of BioDynaMo; abm-io's VTKHDF goes ahead independently, and the
+interface abm-io proposed for sharing member lookups with that exporter is in `docs/GENERATOR.md`.
+
 Install rules and the CMake package (`find_package(abmio)`) were planned for packaging and arrived after
 0.3.0, on 12 December 2026, because the BioDynaMo fork consumes abm-io as an installed package rather than
 as sources (`docs/RATIONALE.md`, decision 15).

@@ -505,6 +505,24 @@ self-description, which abm-io's files get from HDF5 and its exchange deliberate
 claim zero-copy reads; its specification is marked "v1 DRAFT-1" and its speed figures are the vendor's own.
 Worth a second look only if a streaming or remote interface (for in-situ visualization, say) is ever designed.
 
+## NEST: what a restart would take
+
+Assessed on 14 December 2026 and checked against NEST's documentation on 26 December 2026; not measured.
+NEST, a simulator of networks of spiking point neurons under GPL-2.0-or-later, states in its store-and-restore
+example that it does not support storing the complete state of a simulation so that a run could continue as
+if uninterrupted, and that such checkpointing would be very difficult [6]. The example stores what the user
+chooses (membrane potentials and synaptic weights, with the connectivity), refuses to restore when more than
+one process runs, and a continued run differs from the uninterrupted one, as NEST's users have reported.
+
+What fits abm-io as it is: neurons as agents, described by `abm-gen` from NEST's model state structs with a
+side file; connections as a network (decision 18) whose segments carry their own fields, such as weight and
+delay. What is missing, and mostly inside NEST: spikes in transit, held in delay buffers; the state of each
+thread's random generator; recording devices; and agreement among many parallel writers (#12). abm-io's
+exchange does not apply, since NEST exchanges spikes, not neurons. Rough estimate: weeks for the state of
+neurons and connections, months for a complete checkpoint. What abm-io would offer is the restart, not a new
+format for networks, which SONATA and NWB already provide. GPL-2.0-or-later code can be combined with
+Apache 2.0 code under GPLv3 (not legal advice). To be raised with NEST's developers only after abm-io 1.0.
+
 ## References
 
 1. Ntiniakou T, Osborne J, Zhao J, et al. *Open Benchmarking for Cell-Based Multiscale Models: Lessons from a
@@ -518,3 +536,6 @@ Worth a second look only if a streaming or remote interface (for in-situ visuali
 4. Yingchareonthawornchai S, Zuzic G. *Constant-Time Dynamic Dictionaries Need Randomness.* arXiv:2612.15100
    (2026). https://arxiv.org/abs/2612.15100
 5. OmniBuf. *OmniBuf* (wire specification v1 DRAFT-1). https://omnibuf.com, read 17 December 2026.
+6. NEST Initiative. *Store and restore a network simulation* (PyNEST example `store_restore_network.py`).
+   https://nest-simulator.readthedocs.io/en/main/auto_examples/store_restore_network.html, read
+   26 December 2026.
