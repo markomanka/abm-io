@@ -7,6 +7,9 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- Read on 26 December 2026 (`docs/FINDINGS.md`, *Other work read*): Gell, whose published cells give the first
+  measurement of the byte shuffle on a real model's columns, 21 % fewer bytes in single precision, not enough
+  to change decision 17; and Rattle, a proved Rust-like language, not suitable for a library called from C++.
 - When no Mac is free (`docs/QUALITY-GATES.md`): jobs that GitHub found no machine for are started again, twice
   at most, and only if nothing really failed; the daily macOS 26 run fails for a real failure or after three
   days without a result, and otherwise says that it did not run; pull requests that change only documentation
