@@ -71,15 +71,23 @@ here asks for three.
 
 - **only jobs without a machine**: they are started again, up to three attempts in all;
 - **anything else**: nothing is started again, so that a real failure is never retried until it passes;
-- **the daily macOS 26 run**: its verdict is that of the *No machine* run after it. It fails for a real failure,
-  or when no daily run has passed for three days, and otherwise says "NOT RUN, no machine was free". A
-  *No machine* run that succeeds is not a pass on macOS 26, and does not count as one for a release.
+- **the daily macOS 26 run**: its verdict is that of the *Restart jobs that got no machine* run after it. It
+  fails for a real failure, or when no daily run has passed for three days, and otherwise says "NOT RUN, no
+  machine was free". A *Restart jobs that got no machine* run that succeeds is not a pass on macOS 26, and
+  does not count as one for a release.
 
 Seen working on 26 December 2026, the afternoon it was merged. It started again a job of pull request 145 that
 had found no machine, and the second attempt passed without anyone's help; two runs on `main` were started
 again too. The end of a second attempt calls the workflow once more, so all three attempts are available. The
 two on `main` were then cancelled by the next merge, which the workflow told apart from a missing machine and left
 alone. Pull request 146, documentation only, asked for no Mac.
+
+**Corrected on 27 December 2026.** Pushes to `main` that changed only documentation skipped macOS too. A
+push cancels the run of the push before it, so on 26 December the merge of pull request 146, text alone,
+cancelled the macOS jobs of 145 on `main` and asked for none itself. The same content had passed on macOS 15
+in pull request 145, so no code went untested, but `main` had no such run of its own. Now only pull requests
+skip macOS, and the last push to `main` always asks for it. The workflow that starts jobs again was called
+*No machine*, which read like a result; it tests nothing, and its name and each run's title now say so.
 
 Here, Ubuntu 24.04 also keeps Ubuntu's HDF5 1.10 in the matrix, and 26.04 brings a newer HDF5 from Ubuntu
 itself; conda-forge provides HDF5 2.x. Ubuntu 22.04 was dropped on 21 November 2026, as in the fork on

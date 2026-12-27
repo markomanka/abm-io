@@ -3,7 +3,14 @@
 #
 # It runs from the default branch with a token that may start runs again, so it
 # checks out the default branch only and never a pull request's code.
-name: No machine
+# It tests nothing itself: the macOS jobs are in ci.yml and conda.yml. After a
+# run that succeeded it has nothing to do, and GitHub shows it as skipped.
+name: Restart jobs that got no machine
+run-name: >-
+  ${{ github.event.workflow_run.conclusion == 'success' && 'Nothing to do' || 'Looking into it' }}:
+  ${{ github.event.workflow_run.name }} (${{ github.event.workflow_run.event }}) on
+  ${{ github.event.workflow_run.head_branch }}, attempt ${{ github.event.workflow_run.run_attempt }}:
+  ${{ github.event.workflow_run.conclusion }}
 
 on:
   workflow_run:
@@ -15,7 +22,7 @@ permissions:
 
 jobs:
   look:
-    name: Start again what never got a machine
+    name: Restart what got no machine (tests nothing itself)
     if: github.event.workflow_run.conclusion != 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
