@@ -62,6 +62,15 @@ struct LedgerRow {
   double at_start = 0;
   double added = 0;
   double removed = 0;
+  double drift = 0;  // absolute differences found at every move of the wall
+};
+
+// A factor on the entry of a substance. The place is a value, not a field, so
+// that one row for everywhere may later become many without a new type.
+struct EntryFactor {
+  std::string substance;
+  std::string place;
+  double factor = 1;
 };
 
 // The rest: when the solver ran, and the wall as labelled voxels.
@@ -113,6 +122,20 @@ struct TypeTraits<solver_state::LedgerRow> {
     v(Field("at_start").Unit("um2"), &L::at_start);
     v(Field("added").Unit("um2"), &L::added);
     v(Field("removed").Unit("um2"), &L::removed);
+    v(Field("drift").Unit("um2"), &L::drift);
+  }
+};
+template <>
+struct TypeTraits<solver_state::EntryFactor> {
+  static constexpr const char* kName = "solver_state::EntryFactor";
+  static constexpr uint32_t kVersion = 1;
+  using Base = void;
+  template <class V>
+  static void Visit(V& v) {
+    using E = solver_state::EntryFactor;
+    v(Field("substance"), &E::substance);
+    v(Field("place"), &E::place);
+    v(Field("factor").Doc("relative to the healthy vessel"), &E::factor);
   }
 };
 template <>
@@ -203,10 +226,11 @@ Harmonic FirstHarmonic(double mean, double size, double angle_degrees) {
 }
 
 // The angle of shear minus that of stretch, from -180 to 180 degrees: negative
-// when stretch peaks after shear. No value where either hardly beats.
+// when stretch peaks after shear. No value where either hardly beats, shear
+// against its healthy mean: its own may be zero where the flow turns back.
 double Delay(const Place& p) {
   if (p.cyclic_stretch < 0.01 ||
-      std::hypot(p.shear.c, p.shear.s) < 0.05 * std::fabs(p.mean_shear)) {
+      std::hypot(p.shear.c, p.shear.s) < 0.05 * p.healthy_shear) {
     return std::numeric_limits<double>::quiet_NaN();
   }
   const double degrees = (std::atan2(p.shear.s, p.shear.c) -
@@ -224,7 +248,8 @@ Vessel Start() {
     }
   }
   v.limits = {{"lumen area, relative", 0.03}, {"hours", 72}};
-  v.ledger = {{"cells", 0, 0, 0}, {"matrix", 0, 0, 0}, {"lipid", 0, 0, 0}};
+  v.ledger = {
+      {"cells", 0, 0, 0, 0}, {"matrix", 0, 0, 0, 0}, {"lipid", 0, 0, 0, 0}};
   return v;
 }
 
@@ -258,6 +283,9 @@ std::vector<uint64_t> Simulate(Vessel* v, uint64_t until) {
     }
     if (!due) {
       continue;
+    }
+    for (LedgerRow& row : v->ledger) {
+      row.drift += 1e-3 * row.added;  // stands for what a real move loses
     }
     for (Growth& g : v->growth) {
       v->places[g.place].area -= g.not_applied;
@@ -362,6 +390,7 @@ void ExpectSame(const Vessel& a, const Vessel& b) {
     EXPECT_EQ(a.ledger[i].kind, b.ledger[i].kind);
     EXPECT_EQ(Bits(a.ledger[i].added), Bits(b.ledger[i].added));
     EXPECT_EQ(Bits(a.ledger[i].removed), Bits(b.ledger[i].removed));
+    EXPECT_EQ(Bits(a.ledger[i].drift), Bits(b.ledger[i].drift));
   }
 }
 
@@ -441,6 +470,29 @@ TEST(SolverState, TheDelayIsComputedFromTheHarmonicsNotStored) {
   p.shear = FirstHarmonic(p.mean_shear, 0.2, -170);
   p.stretch = FirstHarmonic(1, 0.05, 170);
   EXPECT_NEAR(Delay(p), 20, 1e-9);
+}
+
+// A field added later stops older checkpoints; a row does not. So a factor that
+// is the same everywhere today may differ from place to place tomorrow.
+TEST(SolverState, OneRowForEverywhereMayBecomeOnePerPlace) {
+  const std::string path = testing::TempDir() + "solver_state_factors.h5";
+  using Factors = std::vector<EntryFactor>;
+  for (Factors factors : {Factors{{"LDL", "everywhere", 1}},
+                          Factors{{"LDL", "everywhere", 1},
+                                  {"LDL", "upstream of the collar", 2.5}}}) {
+    std::string why;
+    abmio::CheckpointWriter writer;
+    ASSERT_EQ(writer.Open(path, {}, &why), Status::kOk) << why;
+    ASSERT_EQ(Write(&writer, "wall/entry", &factors, &why), Status::kOk) << why;
+    ASSERT_EQ(writer.Close(&why), Status::kOk) << why;
+    abmio::CheckpointReader reader;
+    ASSERT_EQ(reader.Open(path, {}, &why), Status::kOk) << why;
+    Factors back;
+    ASSERT_EQ(Read(&reader, "wall/entry", &back, &why), Status::kOk) << why;
+    ASSERT_EQ(back.size(), factors.size());
+    EXPECT_EQ(back.back().place, factors.back().place);
+    EXPECT_EQ(Bits(back.back().factor), Bits(factors.back().factor));
+  }
 }
 
 TEST(SolverState, TheFileSaysInWordsWhatAHarmonicIs) {
