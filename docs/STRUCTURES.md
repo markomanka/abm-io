@@ -165,6 +165,84 @@ inputs, and stays in whatever format produced it. A resume with a different mesh
 
 Both may be needed: M2 for a fixed domain, M1 for a structure that grows.
 
+### A first case: the wall of an artery
+
+Recorded on 27 December 2026. ATHEoRyOfeverything, a model of atherosclerosis meant to run on BioDynaMo, needs
+blood flow and the mechanics of a wall that grows. Its requirements, with their reasons and sources, are in its
+[`docs/heartbeat-and-growth.md`](https://github.com/markomanka/ATHEoRyOfeverything/blob/d93a691/docs/heartbeat-and-growth.md).
+This is a plan: today its geometry is a volume of labelled voxels that does not grow, and no solver has been run.
+
+**Decided there:**
+
+- Flow and wall mechanics are solved outside the simulator, by a separate program, through files.
+- The heartbeat reaches the cells as a summary of one beat for each place on the lumen, such as the mean shear.
+- Growth **accumulates** while the wall stays still. When it amounts to 3 % of the lumen's area at any place, or after
+  three days, the wall moves and the solver runs again.
+
+This note calls that a **solver exchange**. It is not abm-io's *exchange*, which moves agents between processes
+and is the work of version 0.6.0.
+
+```mermaid
+flowchart TD
+  A["Cells live and add tissue, hour by hour.<br/>The wall stays still; growth accumulates"] --> B{"3 % of the lumen,<br/>or 3 days?"}
+  B -- "no" --> A
+  B -- "yes" --> C["The accumulated growth moves the wall,<br/>and the cells with it"]
+  C --> D["The solver reads the new wall<br/>and computes one heartbeat"]
+  D --> E["A summary comes back:<br/>shear, stress and stretch at each place"]
+  E --> A
+  A -. "a checkpoint may be taken here" .-> G[("Checkpoint")]
+```
+
+A checkpoint may fall between two solutions, so the shape of the wall is not enough to continue the same run:
+
+| What a checkpoint must hold | Why | Can abm-io hold it? |
+| --- | --- | --- |
+| The wall as it is now | A run resumes on the same shape. In a large vessel the wall moves in several steps, so it may not be the wall last solved on | As voxels, in a record, until `/environment` exists (below); as a mesh, no (M1) |
+| Growth by place and kind of tissue: the total, the part not yet applied, and what was removed | Totals are checked against this ledger at every solution; the part not applied decides the next one | Yes, a table |
+| The wall's mechanical state: its unloaded shape or prestress, and its stretch along the vessel | Without it wall and plaque get the wrong stretch | One value or more per place, a table; on a mesh, with M1 |
+| The last summary of the heartbeat, for each place | Cells use it until the next solution | Yes, a table |
+| The shear of the healthy vessel, at every place, solved with the same mesh and settings | Cells respond to shear relative to it | Yes, in the same table |
+| When the last solution was made, the lumen's area at each place then, and the limits of the rule | Otherwise the solver is called at another moment, and the run is another | Yes, tables, with one row per limit so that another can be added |
+| The solver and the mesh generator, their versions and settings; heart rate, pressure and flow at the inlet | Another version or setting may give another flow | Yes: `/components` for the programs, with a digest of the settings; a record for the numbers |
+| Lipoproteins and other substances | They are fields | In a record, until `/environment` exists |
+
+The rows marked *yes*, and a wall of voxels, are tried in toy form in `tests/checkpoint_solver_state_test.cc`: a run
+stopped between two solutions calls the solver at the same hours as an uninterrupted one, and ends the same to the
+bit. Without the growth not yet applied it ends differently, and nothing says so.
+
+**Store what is always defined, and compute the rest.** The model needs the delay between shear and stretch, an
+angle with no value where nothing stretches. What it stores instead is the first harmonic of each, two numbers that are
+simply zero there; the delay is computed when needed. Where a stored value may still be undefined, a floating-point NaN comes
+back as one: abm-io neither interprets nor refuses it. Integers have no such value and need a second field.
+
+**A definition beside the unit.** Two numbers called a harmonic mean nothing without their formula, their time origin
+and their sign, and the shear needs the direction that counts as positive. A file's `/schema` carries a field's unit
+and an ontology term, and no words. Until it can (item 1 of [AUTHORING.md](AUTHORING.md), issue #127), a simulator can write
+its definitions as a table of its own, as the test does. Words do not protect a resume: when a definition changes, the
+type's version must be raised, and a resume from an older file is then refused.
+
+**A record holding a whole grid** is a stopgap. Its values are a single row, so writing it needs a second copy of
+the grid in memory, and nothing in the file says that they are a field with an origin and a spacing. It is enough for
+a wall of voxels in a first port, not for large fields.
+
+**Values added later stop older checkpoints.** A resume refuses a file whose fields differ from the model's, and
+abm-io has no way yet to accept that. So a simulator that will need a value, even one that no rule uses at first,
+stores it from the start.
+
+The **fluid mesh** is made again from the wall, not stored. The run continues exactly only if the same wall always
+gives the same mesh, and the solver does not start from its previous solution.
+
+**Open, and not to be fixed in the format before the model's first flow experiment, which needs nothing from
+abm-io:**
+
+- Whether the wall is a mesh, or voxels from which a mesh is made for the solver. It decides whether M1 is needed.
+- If a mesh, whether growth only moves its vertices, so that their connections are stored once, or it is meshed again.
+- Whether a place on the lumen is a vertex, a face or a point of its own, and whether it keeps an identifier when
+  the mesh is made again.
+- Whether the summary of the heartbeat holds the right values, which the experiment tests.
+- Whether the wall may wait for a solution, or has to move every day while only the flow waits. The model has set a test
+  for it. In the second case little or no growth is left to apply, and the rest of the table stands.
+
 ## What this asks of visualization files
 
 Nothing new in the format. VTKHDF, which abm-io plans to write for version 0.7.0, has types for polygonal
@@ -206,8 +284,8 @@ parallel in memory (FASTMath, ATPESC 2025). abm-io's files would be the file-bas
 
 - How a segment of N3 across a process boundary is owned, and whether N3 is exchanged between processes
   at all or rebuilt from a shared file: decided with the exchange, in 0.6.0.
-- Whether a mesh is ever changed by a simulation that abm-io serves, which decides whether M1 is needed at
-  all.
+- Whether M1 is needed. Until 27 December 2026 no simulation that abm-io serves was known to change a mesh. The
+  wall of an artery is a first case, in plan, if its simulator keeps it as a mesh (*A first case*, above).
 - Which tool first gets a converter. pyLatticeDSO is the cheapest to try, since its design module installs
   from PyPI alone.
 

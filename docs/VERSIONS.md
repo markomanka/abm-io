@@ -48,6 +48,12 @@ validation inside a released BioDynaMo remains part of what 1.0.0 means. For 0.7
 exporter now exists in a contributor's fork of BioDynaMo; abm-io's VTKHDF goes ahead independently, and the
 interface abm-io proposed for sharing member lookups with that exporter is in `docs/GENERATOR.md`.
 
+**Continuum fields in checkpoints: proposed on 27 December 2026, not decided.** `/environment` is specified and not
+in the library, and no version above says when it comes. The proposal: before the VTKHDF files of 0.7.0, which need
+the same description of a grid. It does not depend on the exchange, so it may come before 0.6.0 if a simulator is ready
+to save its substances first, as ATHEoRyOfeverything's port to BioDynaMo will be (`docs/STRUCTURES.md`). It changes
+the format, so it needs a minor version, and its number is chosen then.
+
 Install rules and the CMake package (`find_package(abmio)`) were planned for packaging and arrived after
 0.3.0, on 12 December 2026, because the BioDynaMo fork consumes abm-io as an installed package rather than
 as sources (`docs/RATIONALE.md`, decision 15).
