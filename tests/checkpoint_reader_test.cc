@@ -82,6 +82,7 @@ struct CellWithWideKind : Agent {
 // The same fields under a new version of the type, and in other units.
 struct CellVersion2 : Cell {};
 struct CellInMillimetres : Cell {};
+struct CellInOtherWords : Cell {};
 
 struct Other {
   double x = 0;
@@ -203,6 +204,24 @@ struct TypeTraits<reader_test::CellInMillimetres> {
   template <class V>
   static void Visit(V& v) {
     v(Field("position").Unit("mm"), &reader_test::Cell::position);
+    v(Field("alive"), &reader_test::Cell::alive);
+    v(Field("kind"), &reader_test::Cell::kind);
+    v(Field("label"), &reader_test::Cell::label);
+    READER_TEST_CELL_VECTORS(reader_test::Cell)
+    v(Field("cached").Roles(Role::kExport), &reader_test::Cell::cached);
+  }
+};
+
+template <>
+struct TypeTraits<reader_test::CellInOtherWords> {
+  static constexpr const char* kName = "reader_test::Cell";
+  static constexpr uint32_t kVersion = 1;
+  static constexpr const char* kDoc = "a cell";
+  using Base = reader_test::Agent;
+  template <class V>
+  static void Visit(V& v) {
+    v(Field("position").Unit("um").Doc("of the centre"),
+      &reader_test::Cell::position);
     v(Field("alive"), &reader_test::Cell::alive);
     v(Field("kind"), &reader_test::Cell::kind);
     v(Field("label"), &reader_test::Cell::label);
@@ -405,6 +424,10 @@ TEST(CheckpointReader, ATableThatDiffersFromTheModelIsRefusedByName) {
   EXPECT_NE(why.find("position has unit um in the file and mm in the model"),
             std::string::npos)
       << why;
+
+  // Documentation is for people: better words do not stop a resume.
+  std::vector<reader_test::CellInOtherWords> reworded;
+  EXPECT_EQ(ReadAs(path, 8, &reworded, &why), Status::kOk) << why;
 
   CheckpointReader reader;
   ASSERT_EQ(reader.Open(path, {}, &why), Status::kOk) << why;

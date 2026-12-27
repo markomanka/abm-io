@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-# Units and roles for the miniature BioDynaMo (docs/GENERATOR.md, "the side file").
+# Units, roles and documentation for the miniature BioDynaMo (docs/GENERATOR.md, "the side file").
 bdm::Cell:
   position: {unit: um}
   diameter: {unit: um}
-  volume: {unit: um3}
+  volume:
+    unit: um3
+    doc: >-
+      The cell's volume, kept equal to that of a "sphere"
+      of its diameter: π d³ / 6.
 model::MyCell:
   concentrations: {unit: uM, roles: [checkpoint, export]}

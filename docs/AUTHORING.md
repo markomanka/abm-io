@@ -33,11 +33,12 @@ which unit, without the simulator's source.
 
 ## What is missing
 
-1. **Documentation text.** A description has no field for a sentence saying what a field or a type means.
-   `abm-gen` could take it from the comment on the declaration, as it already reads the transient marker
-   `//!` from the source line; the side file would supply it where a header has none. Optional, carried
-   into files unchanged, never used to decide anything. A first need, of 27 December 2026: the harmonics of shear
-   and stretch in a growing vessel ([STRUCTURES.md](STRUCTURES.md)), useless without their formula, time origin and sign.
+1. **Documentation text.** *In the library since 27 December 2026* (`Field::Doc`, `kDoc`, and `doc` in a side file;
+   [INTEGRATION.md](INTEGRATION.md), *Fields*). Optional, carried into files unchanged, never used to decide
+   anything. The first need was the harmonics of shear and stretch in a growing vessel
+   ([STRUCTURES.md](STRUCTURES.md)), useless without their formula, time origin and sign. Taking the text from
+   comments in the headers was left out: they are written for programmers. It can be added, on request, if side
+   files prove too much work.
 2. **Typed classes in Python, from a file.** A reader that turns a checkpoint's descriptions into Python
    classes (typed fields, units and ontology terms as metadata, the documentation text as docstrings) and
    its tables into instances or arrays of them. Analysis would then name fields as the model does, and a

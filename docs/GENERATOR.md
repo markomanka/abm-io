@@ -149,6 +149,18 @@ bdm::Cell:
   volume: {unit: um3}
 ```
 
+`doc` says in words what a field means, for whoever opens the file ([INTEGRATION.md](INTEGRATION.md), *Fields*):
+
+```yaml
+bdm::Cell:
+  volume:
+    unit: um3
+    doc: "Kept equal to that of a sphere of the cell's diameter: π d³ / 6."
+```
+
+It is not taken from comments in the headers: those speak to programmers, and may say anything. A type's own
+documentation cannot be given in a side file yet, only in a hand-written description (`kDoc`).
+
 A field without an entry has no unit and all roles. Units are recorded, never converted. An entry may
 name the field (`volume`) or the C++ member (`volume_`); naming the same one both ways, in one file or in
 two, is refused.

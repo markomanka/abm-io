@@ -198,7 +198,8 @@ A checkpoint may fall between two solutions, so the shape of the wall is not eno
 | What a checkpoint must hold | Why | Can abm-io hold it? |
 | --- | --- | --- |
 | The wall as it is now | A run resumes on the same shape. In a large vessel the wall moves in several steps, so it may not be the wall last solved on | As voxels, in a record, until `/environment` exists (below); as a mesh, no (M1) |
-| Growth by place and kind of tissue: the total, the part not yet applied, and what was removed | Totals are checked against this ledger at every solution; the part not applied decides the next one | Yes, a table |
+| Growth by place and kind of tissue: the total, and the part not yet applied | The part not applied decides the next solution, and moves the wall there | Yes, a table |
+| A ledger for the whole vessel, one row per kind (cells by type, matrix, lipid, lipoproteins outside cells): what was added and removed since the start | Totals are checked against it at every solution; a restart must not reset it. Not by place, which would not balance without recording every movement between places | Yes, a table |
 | The wall's mechanical state: its unloaded shape or prestress, and its stretch along the vessel | Without it wall and plaque get the wrong stretch | One value or more per place, a table; on a mesh, with M1 |
 | The last summary of the heartbeat, for each place | Cells use it until the next solution | Yes, a table |
 | The shear of the healthy vessel, at every place, solved with the same mesh and settings | Cells respond to shear relative to it | Yes, in the same table |
@@ -216,10 +217,9 @@ simply zero there; the delay is computed when needed. Where a stored value may s
 back as one: abm-io neither interprets nor refuses it. Integers have no such value and need a second field.
 
 **A definition beside the unit.** Two numbers called a harmonic mean nothing without their formula, their time origin
-and their sign, and the shear needs the direction that counts as positive. A file's `/schema` carries a field's unit
-and an ontology term, and no words. Until it can (item 1 of [AUTHORING.md](AUTHORING.md), issue #127), a simulator can write
-its definitions as a table of its own, as the test does. Words do not protect a resume: when a definition changes, the
-type's version must be raised, and a resume from an older file is then refused.
+and their sign, and the shear needs the direction that counts as positive. Each field, and each type, can carry such a
+sentence into the file ([INTEGRATION.md](INTEGRATION.md), *Fields*). Words do not protect a resume: when a definition
+changes, the type's version must be raised, and a resume from an older file is then refused.
 
 **A record holding a whole grid** is a stopgap. Its values are a single row, so writing it needs a second copy of
 the grid in memory, and nothing in the file says that they are a field with an origin and a spacing. It is enough for

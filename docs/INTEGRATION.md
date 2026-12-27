@@ -101,6 +101,22 @@ Every agent or behaviour type has a **type description**:
 | Unit | Optional, for example `um` or `min`; carried into files unchanged, never converted, checked for consistency when loading, and used for MultiCellDS mapping |
 | Roles | Any combination of *checkpoint*, *exchange* and *export*; a field without roles is never stored or sent |
 | Ontology term | Optional, for example from the Cell Ontology or the Relation Ontology; types and relations carry one too |
+| Documentation | Optional: what the field means, in words, such as a formula, a sign or a direction; types may carry one too (`kDoc`). UTF-8 text, for people: never compared, and never used to decide anything |
+
+**When a meaning changes, raise the type's version.** Documentation may be reworded freely, since a resume does not
+look at it. The version is what a resume compares, so it is what stops a run from continuing on numbers that now mean
+something else.
+
+Documentation is in `/schema`, beside the unit, for the fields that have some. In Python, for a type's fields:
+
+```python
+import h5py, json
+with h5py.File("part-00000.h5") as f:
+    for t in json.loads(f["schema"][0])["types"]:
+        print(t["name"], "-", t.get("doc", ""))
+        for field in t["fields"]:
+            print("   ", field["name"], field["unit"], "-", field.get("doc", ""))
+```
 
 Roles let one description serve every purpose. A position is needed everywhere; a cached neighbour list is
 transient and has no role; a field used only for analysis can be *export* without being sent between processes.

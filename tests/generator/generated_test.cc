@@ -53,6 +53,11 @@ TEST(Generated, SimulatorTypesAreDescribed) {
   EXPECT_EQ(cell.fields[0].kind, Kind::kArray);
   EXPECT_EQ(cell.fields[0].count, 3u);
   EXPECT_EQ(cell.fields[0].unit, "um");
+  EXPECT_EQ(cell.fields[0].doc, "");
+  EXPECT_EQ(cell.fields[2].name, "volume");
+  EXPECT_EQ(cell.fields[2].doc,
+            "The cell's volume, kept equal to that of a \"sphere\" of its "
+            "diameter: π d³ / 6.");
   EXPECT_EQ(cell.fields[3].element, ElementType::kAgentId);
   const TypeDescription mycell = Describe<model::MyCell>();
   ASSERT_EQ(mycell.fields.size(), 3u);

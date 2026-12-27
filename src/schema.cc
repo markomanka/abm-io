@@ -139,6 +139,51 @@ bool IsPrintable(const std::string& s) {
   return true;
 }
 
+// Whether `s` is UTF-8 without control characters other than a new line: what
+// a file's text and JSON may hold as it stands.
+bool IsText(const std::string& s) {
+  const std::size_t n = s.size();
+  std::size_t i = 0;
+  while (i < n) {
+    const auto lead = static_cast<unsigned char>(s[i]);
+    if (lead < 0x80) {
+      if ((lead < 0x20 && lead != '\n') || lead == 0x7f) {
+        return false;
+      }
+      ++i;
+      continue;
+    }
+    std::size_t more = 0;   // continuation bytes
+    uint32_t code = 0;      // the character's number
+    uint32_t smallest = 0;  // that needs this many bytes
+    if ((lead & 0xe0) == 0xc0) {
+      more = 1, code = lead & 0x1fu, smallest = 0x80;
+    } else if ((lead & 0xf0) == 0xe0) {
+      more = 2, code = lead & 0x0fu, smallest = 0x800;
+    } else if ((lead & 0xf8) == 0xf0) {
+      more = 3, code = lead & 0x07u, smallest = 0x10000;
+    } else {
+      return false;
+    }
+    if (n - i <= more) {
+      return false;
+    }
+    for (std::size_t k = 1; k <= more; ++k) {
+      const auto next = static_cast<unsigned char>(s[i + k]);
+      if ((next & 0xc0) != 0x80) {
+        return false;
+      }
+      code = (code << 6) | (next & 0x3fu);
+    }
+    if (code < smallest || code > 0x10ffff ||
+        (code >= 0xd800 && code <= 0xdfff) || (code >= 0x80 && code < 0xa0)) {
+      return false;
+    }
+    i += more + 1;
+  }
+  return true;
+}
+
 Status CheckField(const FieldDescription& f, const Schema& schema,
                   const std::string& owner, std::string* why) {
   if (f.name.empty()) {
@@ -148,6 +193,11 @@ Status CheckField(const FieldDescription& f, const Schema& schema,
   if (!IsPrintable(f.name) || !IsPrintable(f.unit) || !IsPrintable(f.term)) {
     return Fail(why,
                 where + ": names, units and terms must be printable ASCII");
+  }
+  if (!IsText(f.doc)) {
+    return Fail(why, where +
+                         ": its documentation must be UTF-8 without control "
+                         "characters other than a new line");
   }
   const bool has_elements =
       f.kind != Kind::kRecord && f.kind != Kind::kPolymorphicList;
@@ -241,6 +291,11 @@ Status Validate(const Schema& schema, std::string* why) {
     if (t.qualified_name.empty() || !IsPrintable(t.qualified_name)) {
       return Fail(why,
                   "a type has no name, or one that is not printable ASCII");
+    }
+    if (!IsText(t.doc)) {
+      return Fail(why, t.qualified_name +
+                           ": its documentation must be UTF-8 without control "
+                           "characters other than a new line");
     }
     if (t.id == kNoType) {
       return Fail(why,
@@ -357,6 +412,15 @@ void Id(TypeId id, std::string* out) {
   *out += hex;
 }
 
+// Written only where there is some, so that the schema of a model without it
+// is the same text as before.
+void Doc(const std::string& doc, std::string* out) {
+  if (!doc.empty()) {
+    *out += ",\"doc\":";
+    Quote(doc, out);
+  }
+}
+
 void Fields(const std::vector<FieldDescription>& fields, std::string* out) {
   *out += "[";
   for (std::size_t i = 0; i < fields.size(); ++i) {
@@ -400,6 +464,7 @@ void Fields(const std::vector<FieldDescription>& fields, std::string* out) {
     Quote(f.unit, out);
     *out += ",\"term\":";
     Quote(f.term, out);
+    Doc(f.doc, out);
     *out += "}";
   }
   *out += "]";
@@ -420,6 +485,7 @@ std::string ToJson(const Schema& schema) {
     out += ",\"version\":" + std::to_string(t.version);
     out += ",\"term\":";
     Quote(t.term, &out);
+    Doc(t.doc, &out);
     out += ",\"fields\":";
     Fields(t.fields, &out);
     out += "}";
