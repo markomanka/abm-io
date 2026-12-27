@@ -52,7 +52,8 @@ interface abm-io proposed for sharing member lookups with that exporter is in `d
 in the library, and no version above says when it comes. The proposal: before the VTKHDF files of 0.7.0, which need
 the same description of a grid. It does not depend on the exchange, so it may come before 0.6.0 if a simulator is ready
 to save its substances first, as ATHEoRyOfeverything's port to BioDynaMo will be (`docs/STRUCTURES.md`). It changes
-the format, so it needs a minor version, and its number is chosen then.
+the format, so it needs a minor version, and its number is chosen then. What its design must leave room for is in
+`docs/STRUCTURES.md`: grids attached to tissue that moves, and statements of what a field's numbers are. Regular grids come first.
 
 Install rules and the CMake package (`find_package(abmio)`) were planned for packaging and arrived after
 0.3.0, on 12 December 2026, because the BioDynaMo fork consumes abm-io as an installed package rather than

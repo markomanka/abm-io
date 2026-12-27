@@ -64,7 +64,8 @@ Checked against the code on 27 December 2026, at version 0.5.1. Versions to come
 - *Schema evolution:* reading a file whose schema differs. Today every difference between file and model is
   refused: there are no defaults for missing fields, no converters, and no way to accept a changed schema. Only a
   changed component can be accepted, by name.
-- *Checkpoint files:* continuum fields under `/environment`; the producer and the creation time as attributes
+- *Checkpoint files:* continuum fields under `/environment`, whose design has to leave room for grids attached to
+  tissue that moves ([STRUCTURES.md](STRUCTURES.md), *What continuum fields must leave room for*); the producer and the creation time as attributes
   of the file's root (`abmio.Provenance` has fields for abm-io's version and the time); one file shared by all
   processes through parallel HDF5.
 - *Compression:* `auto`, and gzip. The writer's choice is LZ4 or none (`CheckpointOptions::lz4`); the rule for

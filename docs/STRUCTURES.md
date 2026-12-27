@@ -199,13 +199,14 @@ A checkpoint may fall between two solutions, so the shape of the wall is not eno
 | --- | --- | --- |
 | The wall as it is now | A run resumes on the same shape. In a large vessel the wall moves in several steps, so it may not be the wall last solved on | As voxels, in a record, until `/environment` exists (below); as a mesh, no (M1) |
 | Growth by place and kind of tissue: the total, and the part not yet applied | The part not applied decides the next solution, and moves the wall there | Yes, a table |
-| A ledger for the whole vessel, one row per kind (cells by type, matrix, lipid, lipoproteins outside cells): what was added and removed since the start | Totals are checked against it at every solution; a restart must not reset it. Not by place, which would not balance without recording every movement between places | Yes, a table |
+| A ledger for the whole vessel, one row per kind (cells by type, matrix, lipid, lipoproteins outside cells): what was added and removed since the start, and the sum of the absolute differences found at every move of the wall | Totals are checked against it at every solution; a restart must not reset either. Not by place, which would not balance without recording every movement between places | Yes, a table |
 | The wall's mechanical state: its unloaded shape or prestress, and its stretch along the vessel | Without it wall and plaque get the wrong stretch | One value or more per place, a table; on a mesh, with M1 |
 | The last summary of the heartbeat, for each place | Cells use it until the next solution | Yes, a table |
 | The shear of the healthy vessel, at every place, solved with the same mesh and settings | Cells respond to shear relative to it | Yes, in the same table |
 | When the last solution was made, the lumen's area at each place then, and the limits of the rule | Otherwise the solver is called at another moment, and the run is another | Yes, tables, with one row per limit so that another can be added |
 | The solver and the mesh generator, their versions and settings; heart rate, pressure and flow at the inlet | Another version or setting may give another flow | Yes: `/components` for the programs, with a digest of the settings; a record for the numbers |
 | Lipoproteins and other substances | They are fields | In a record, until `/environment` exists |
+| Factors on the entry of each substance and on its diffusion, and a drift; neutral at first (1, 1 and 0) | The entry factor changes during the run, so its value now is part of the state | Yes, tables: one row per substance and place |
 
 The rows marked *yes*, and a wall of voxels, are tried in toy form in `tests/checkpoint_solver_state_test.cc`: a run
 stopped between two solutions calls the solver at the same hours as an uninterrupted one, and ends the same to the
@@ -227,7 +228,8 @@ a wall of voxels in a first port, not for large fields.
 
 **Values added later stop older checkpoints.** A resume refuses a file whose fields differ from the model's, and
 abm-io has no way yet to accept that. So a simulator that will need a value, even one that no rule uses at first,
-stores it from the start.
+stores it from the start. A **row** added later stops nothing. So what may one day differ from place to place is a table
+with the place as a column, starting with one row for everywhere, and not a field per place.
 
 The **fluid mesh** is made again from the wall, not stored. The run continues exactly only if the same wall always
 gives the same mesh, and the solver does not start from its previous solution.
@@ -242,6 +244,65 @@ abm-io:**
 - Whether the summary of the heartbeat holds the right values, which the experiment tests.
 - Whether the wall may wait for a solution, or has to move every day while only the flow waits. The model has set a test
   for it. In the second case little or no growth is left to apply, and the rest of the table stands.
+
+### What continuum fields must leave room for
+
+Recorded on 27 December 2026, before `/environment` is designed. The requirements are ATHEoRyOfeverything's (R9 to R15 in its
+[`docs/pulsation-and-concentrations.md`](https://github.com/markomanka/ATHEoRyOfeverything/blob/bfbc486/docs/pulsation-and-concentrations.md));
+the proposals are abm-io's, and none is decided.
+
+**The problem.** A wall that moves through a grid fixed in space leaves its substances behind, and that acts as a pump nobody
+asked for. The BioDynaMo fork tried it on a simple slab moved back and forth: on a grid fixed in space no method kept
+the profile, not even those that keep amounts exactly. So the model's substances live on a **grid attached to the tissue**. It is the wall at
+its average pressure, as it was when the grid was last made; it moves with the tissue, and is made again fewer than ten times in
+a run, when growth has distorted it. `/environment` as specified, values with an origin, a spacing and a unit, would then
+describe where the tissue was, not where it is.
+
+**Proposed: a grid is described once, and each field names its grid.** Several substances share one grid, and all that is said of
+it is true of all of them:
+
+| Of a grid | Fixed in space | Attached to tissue |
+| --- | --- | --- |
+| Shape, origin, spacing | where the values are | where they were when the grid was made |
+| Map: where each point of the grid is now | none | required |
+| When it was made | none | required: after a new grid, cells wait one hour of model time before they read concentrations, and a resume must not start or skip that hour |
+
+Regular grids come first, since the model needs no other. A new grid may have another shape; each checkpoint carries its own.
+
+**Proposed: a field says what its numbers are, and abm-io checks that it does.** Words (`Doc`) are for people and are never
+compared; these statements change the meaning of a number as a unit does, so they are treated as units are: stored
+beside the values, and a resume with a different one is refused.
+
+| Statement | Values | Whose |
+| --- | --- | --- |
+| Amount or concentration | an amount in each voxel; per volume of tissue; per volume of water; neither (a label, a temperature, a share) | abm-io's list |
+| If per volume, which volume | as it is now; as it was when the grid was made | abm-io's list |
+| Time | at a moment; averaged, and over what | abm-io's list |
+| Attached to tissue or space | said by its grid | abm-io's list |
+| Free or held | the model's own words, compared and not interpreted, as a component's `role` is | the simulator's |
+
+A field that leaves one out is refused **when it is written**, so that no such file exists, and again when read.
+"Neither" is an answer; silence is not. abm-io can check that a statement is there and is the model's, not that it is
+true: a test such as swelling a closed box, where amounts stay and concentrations fall, is the simulator's.
+
+*Which volume* matters on a grid attached to tissue. When tissue swells by 10 %, a concentration per volume as it is now falls
+by 9.1 %, while the same content per volume as it was does not change at all. The model stores the concentration in the water of
+the tissue as it is now, or the amount in each voxel. The two differ by the share of water, a field of its own, and by the change of
+volume, which the map gives.
+
+**Not on the grid: what is held.** Crystals, matrix and the lipoproteins retained on it are carried by cells, or by passive points that
+move with the tissue, because making the grid again would blur them for good. Such points are a table of the simulator's own, not agents
+(entry 16 of [RATIONALE.md](RATIONALE.md)), and can be stored today.
+
+**Open:**
+
+- What cells act on during the hour after a new grid. If it is the last concentrations they read, those are part of the state too.
+- Whether the map gives the corners of the voxels or their centres. Volumes need the corners.
+- How such a field is shown. A mapped grid is not image data; as an unstructured grid it can be shown, in a larger file.
+
+Until then, a simulator can keep these statements in a table of its own, one row per field, with an enumeration for each: a
+missing column, or a value that is not an enumerator, is refused on reading. That the statements are the ones the
+model expects is then the simulator's check.
 
 ## What this asks of visualization files
 
