@@ -46,6 +46,7 @@ class Member:
     field: str   # the field name
     member: str  # the C++ member name
     unit: str = ""
+    doc: str = ""  # what the field means, in words
     roles: list = None  # None: all roles
     enum: str = ""      # the qualified name of its enumeration, if it is one
     problem: str = ""   # why it cannot be described, unless the side file omits it
@@ -286,7 +287,7 @@ class Generator:
                                          f"and as {field_name}")
                 named[id(members[field_name])] = field_name
                 props = props or {}
-                unknown = set(props) - {"unit", "roles", "omit"}
+                unknown = set(props) - {"unit", "roles", "omit", "doc"}
                 if unknown:
                     raise GeneratorError(f"side file: {type_name}.{field_name}: unknown "
                                          f"keys {sorted(unknown)}")
@@ -297,10 +298,15 @@ class Generator:
                                              "takes only true")
                     if set(props) != {"omit"}:
                         raise GeneratorError(f"side file: {type_name}.{field_name}: an "
-                                             "omitted field takes no unit or roles")
+                                             "omitted field takes no unit, roles or doc")
                     self.types[type_name].members.remove(m)
                     continue
                 m.unit = str(props.get("unit", ""))
+                # A folded or quoted YAML text may end in a new line that means nothing.
+                m.doc = str(props.get("doc") or "").strip()
+                if any(ord(c) < 32 and c != "\n" or 127 <= ord(c) < 160 for c in m.doc):
+                    raise GeneratorError(f"side file: {type_name}.{field_name}: doc has a "
+                                         "control character")
                 if "roles" in props:
                     roles = props["roles"] or []
                     bad = [r for r in roles if r not in ROLES]
@@ -404,6 +410,8 @@ class Generator:
                 spec = f'Field("{m.field}")'
                 if m.unit:
                     spec += f'.Unit("{m.unit}")'
+                if m.doc:
+                    spec += f".Doc({cpp_string(m.doc)})"
                 if m.roles is not None:
                     spec += f".Roles({' | '.join(ROLES[r] for r in m.roles) or 'Role::kNone'})"
                 lines.append(f"    v({spec}, &{t.name}::{m.member});")
@@ -412,13 +420,18 @@ class Generator:
         return "\n".join(lines)
 
 
+def cpp_string(text):
+    """`text` as a C++ string literal; UTF-8 stays as it is."""
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
 def merge_side_files(paths, strip_suffix="_"):
     """One side file from several; a field set in two of them, by its field name or by its
     C++ member name, is refused. Within one file, apply_side_file refuses it."""
     import yaml
     merged, where = {}, {}
     for path in paths:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             side = yaml.safe_load(f) or {}
         for type_name, fields in side.items():
             into = merged.setdefault(type_name, {})
@@ -448,8 +461,8 @@ def main(argv=None):
     p.add_argument("headers", nargs="+")
     p.add_argument("--out", required=True)
     p.add_argument("--side", action="append", default=[],
-                   help="YAML file with units, roles and omissions per field; may be repeated, "
-                        "but a field may be set in one file only")
+                   help="YAML file with units, documentation, roles and omissions per field; may be "
+                        "repeated, but a field may be set in one file only")
     p.add_argument("--include", action="append", default=None,
                    help="header to include in the output (default: each input header's name)")
     p.add_argument("--compile-commands")
@@ -477,7 +490,7 @@ def main(argv=None):
     text = gen.render([os.path.basename(h) for h in a.headers],
                       a.include if a.include is not None else [os.path.basename(h) for h in a.headers])
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    with open(a.out, "w") as f:
+    with open(a.out, "w", encoding="utf-8") as f:
         f.write(text)
     if a.depfile:
         read = sorted(gen.read | {os.path.realpath(s) for s in a.side})

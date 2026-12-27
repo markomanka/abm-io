@@ -7,13 +7,17 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- **What a field means, in words, beside its unit** (part of #127): `Field::Doc` and, for a type, `kDoc`; `doc` in
+  `abm-gen`'s side file. The text goes into `/schema` as `doc`, only where there is some, so files of models without it
+  are the same bytes as before and the format version does not change. It is never compared: when a meaning changes, the
+  type's version is what must be raised. `abm-gen` now reads side files and writes its output as UTF-8 whatever the
+  system's language.
 - `docs/STRUCTURES.md` records a first case for a mesh that a simulation changes, the growing wall of an artery in
   ATHEoRyOfeverything: what was decided there on 27 December 2026, a diagram, what a checkpoint must hold, and
   what is open. All but a mesh fits in tables and records of the simulator's own types, as a new test shows in toy
   form (`tests/checkpoint_solver_state_test.cc`): a run stopped between two calls of an outside solver calls it again
-  at the same hours. A value that is not defined is a NaN, and comes back as one. `docs/AUTHORING.md` records the first
-  need for definitions in words beside a field's unit (#127), and `docs/VERSIONS.md` proposes when continuum fields
-  enter checkpoints, which no version said. The library does not change.
+  at the same hours, and its ledger of what was added and removed still balances. A value that is not defined is a NaN,
+  and comes back as one. `docs/VERSIONS.md` proposes when continuum fields enter checkpoints, which no version said.
 - The documents read against the code on 27 December 2026, and corrected where they had fallen behind. The
   README still gave 0.3 as the version; the contract still called the HDF5 binding undecided and described, in
   the present tense, parts that do not exist. `docs/INTEGRATION.md` now has one place for the state of each

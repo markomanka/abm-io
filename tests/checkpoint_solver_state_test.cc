@@ -4,10 +4,12 @@
 // first case: the wall of an artery"). A run stopped between two solutions
 // must call the solver again at the same hours, and so end the same. The delay
 // between shear and stretch is not stored: their first harmonics are, and the
-// delay computed from them is the same after a restart. And a value that is not
-// defined, a NaN, comes back as one.
+// delay computed from them is the same after a restart. The file says in words
+// what they are. A ledger of what was added and removed since the start goes on
+// after a restart. And a value that is not defined, a NaN, comes back as one.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -17,6 +19,7 @@
 
 #include "abmio/checkpoint.h"
 #include "abmio/schema.h"
+#include "container/h5store.h"
 
 namespace solver_state {
 
@@ -44,7 +47,6 @@ struct Growth {
   std::string tissue;
   double total = 0;
   double not_applied = 0;
-  double removed = 0;  // the other side of the ledger
 };
 
 // One limit of the rule: a table, so that another can be added.
@@ -53,10 +55,13 @@ struct Limit {
   double value = 0;
 };
 
-// What a stored quantity means, in words, for whoever opens the file.
-struct Definition {
-  std::string quantity;
-  std::string text;
+// What was added and removed since the start of the run, in the whole vessel,
+// one row per kind. A restart must not reset it.
+struct LedgerRow {
+  std::string kind;
+  double at_start = 0;
+  double added = 0;
+  double removed = 0;
 };
 
 // The rest: when the solver ran, and the wall as labelled voxels.
@@ -71,7 +76,7 @@ struct Vessel {
   std::vector<Place> places;
   std::vector<Growth> growth;
   std::vector<Limit> limits;
-  std::vector<Definition> definitions;
+  std::vector<LedgerRow> ledger;
   Wall wall;
 };
 
@@ -83,22 +88,31 @@ template <>
 struct TypeTraits<solver_state::Harmonic> {
   static constexpr const char* kName = "solver_state::Harmonic";
   static constexpr uint32_t kVersion = 1;
+  static constexpr const char* kDoc =
+      "First harmonic of x(t) over one beat of length T: x is its mean + "
+      "c cos(2πt/T) + s sin(2πt/T) + faster parts. t = 0 at the lowest "
+      "pressure at the inlet.";
   using Base = void;
   template <class V>
   static void Visit(V& v) {
-    v(Field("c"), &solver_state::Harmonic::c);
-    v(Field("s"), &solver_state::Harmonic::s);
+    v(Field("c").Doc("(2/T) ∫ x(t) cos(2πt/T) dt over the beat"),
+      &solver_state::Harmonic::c);
+    v(Field("s").Doc("(2/T) ∫ x(t) sin(2πt/T) dt over the beat"),
+      &solver_state::Harmonic::s);
   }
 };
 template <>
-struct TypeTraits<solver_state::Definition> {
-  static constexpr const char* kName = "solver_state::Definition";
+struct TypeTraits<solver_state::LedgerRow> {
+  static constexpr const char* kName = "solver_state::LedgerRow";
   static constexpr uint32_t kVersion = 1;
   using Base = void;
   template <class V>
   static void Visit(V& v) {
-    v(Field("quantity"), &solver_state::Definition::quantity);
-    v(Field("text"), &solver_state::Definition::text);
+    using L = solver_state::LedgerRow;
+    v(Field("kind"), &L::kind);
+    v(Field("at_start").Unit("um2"), &L::at_start);
+    v(Field("added").Unit("um2"), &L::added);
+    v(Field("removed").Unit("um2"), &L::removed);
   }
 };
 template <>
@@ -112,7 +126,8 @@ struct TypeTraits<solver_state::Place> {
     v(Field("area").Unit("um2"), &P::area);
     v(Field("area_at_solution").Unit("um2"), &P::area_at_solution);
     v(Field("healthy_shear").Unit("Pa"), &P::healthy_shear);
-    v(Field("mean_shear").Unit("Pa"), &P::mean_shear);
+    v(Field("mean_shear").Unit("Pa").Doc("positive from the heart to the head"),
+      &P::mean_shear);
     v(Field("cyclic_stretch"), &P::cyclic_stretch);
     v(Field("shear"), &P::shear);
     v(Field("stretch"), &P::stretch);
@@ -130,7 +145,6 @@ struct TypeTraits<solver_state::Growth> {
     v(Field("tissue"), &G::tissue);
     v(Field("total").Unit("um2"), &G::total);
     v(Field("not_applied").Unit("um2"), &G::not_applied);
-    v(Field("removed").Unit("um2"), &G::removed);
   }
 };
 template <>
@@ -205,15 +219,12 @@ Vessel Start() {
   Vessel v;
   v.places.resize(3);
   for (uint64_t p = 0; p < v.places.size(); ++p) {
-    v.growth.push_back({p, "cells", 0, 0, 0});
-    v.growth.push_back({p, "matrix", 0, 0, 0});
+    for (const char* kind : {"cells", "matrix", "lipid"}) {
+      v.growth.push_back({p, kind, 0, 0});
+    }
   }
   v.limits = {{"lumen area, relative", 0.03}, {"hours", 72}};
-  v.definitions = {
-      {"shear.c",
-       "(2/T) integral over the beat of x(t) cos(2 pi t / T) dt; t "
-       "= 0 at the lowest pressure at the inlet"},
-      {"mean_shear", "positive from the heart to the head"}};
+  v.ledger = {{"cells", 0, 0, 0}, {"matrix", 0, 0, 0}, {"lipid", 0, 0, 0}};
   return v;
 }
 
@@ -229,8 +240,14 @@ std::vector<uint64_t> Simulate(Vessel* v, uint64_t until) {
       const double shear = v->places[g.place].mean_shear;
       const double added = 0.01 * static_cast<double>(g.place + 1) *
                            (1.8 - shear) * (hour > 150 ? 3 : 1);
-      g.total += added;
-      g.not_applied += added;
+      const double removed = 0.1 * added;
+      LedgerRow& row = *std::find_if(
+          v->ledger.begin(), v->ledger.end(),
+          [&g](const LedgerRow& l) { return l.kind == g.tissue; });
+      row.added += added;
+      row.removed += removed;
+      g.total += added - removed;
+      g.not_applied += added - removed;
       waiting[g.place] += g.not_applied;
     }
     bool due = static_cast<double>(hour - v->wall.hour_of_solution) >=
@@ -296,9 +313,7 @@ Vessel ThroughACheckpoint(Vessel v, bool lz4) {
   EXPECT_EQ(Write(&writer, "wall/places", &v.places, &why), Status::kOk) << why;
   EXPECT_EQ(Write(&writer, "wall/growth", &v.growth, &why), Status::kOk) << why;
   EXPECT_EQ(Write(&writer, "wall/limits", &v.limits, &why), Status::kOk) << why;
-  EXPECT_EQ(Write(&writer, "wall/definitions", &v.definitions, &why),
-            Status::kOk)
-      << why;
+  EXPECT_EQ(Write(&writer, "wall/ledger", &v.ledger, &why), Status::kOk) << why;
   EXPECT_EQ(writer.WriteRecord("records/wall", v.wall, &why), Status::kOk)
       << why;
   EXPECT_EQ(writer.Close(&why), Status::kOk) << why;
@@ -313,8 +328,7 @@ Vessel ThroughACheckpoint(Vessel v, bool lz4) {
       << why;
   EXPECT_EQ(Read(&reader, "wall/limits", &back.limits, &why), Status::kOk)
       << why;
-  EXPECT_EQ(Read(&reader, "wall/definitions", &back.definitions, &why),
-            Status::kOk)
+  EXPECT_EQ(Read(&reader, "wall/ledger", &back.ledger, &why), Status::kOk)
       << why;
   EXPECT_EQ(reader.ReadRecord("records/wall", &back.wall, &why), Status::kOk)
       << why;
@@ -343,9 +357,11 @@ void ExpectSame(const Vessel& a, const Vessel& b) {
     EXPECT_EQ(Bits(a.growth[i].not_applied), Bits(b.growth[i].not_applied));
   }
   EXPECT_EQ(a.wall.labels, b.wall.labels);
-  ASSERT_EQ(a.definitions.size(), b.definitions.size());
-  for (std::size_t i = 0; i < a.definitions.size(); ++i) {
-    EXPECT_EQ(a.definitions[i].text, b.definitions[i].text);
+  ASSERT_EQ(a.ledger.size(), b.ledger.size());
+  for (std::size_t i = 0; i < a.ledger.size(); ++i) {
+    EXPECT_EQ(a.ledger[i].kind, b.ledger[i].kind);
+    EXPECT_EQ(Bits(a.ledger[i].added), Bits(b.ledger[i].added));
+    EXPECT_EQ(Bits(a.ledger[i].removed), Bits(b.ledger[i].removed));
   }
 }
 
@@ -365,6 +381,34 @@ TEST(SolverState, ARunStoppedBetweenTwoSolutionsCallsTheSolverAtTheSameHours) {
     }
     EXPECT_EQ(hours, expected);
     ExpectSame(second, whole);
+  }
+}
+
+// What there is of each kind is what there was, plus what was added, less what
+// was removed; and that holds only if the ledger went through the restart.
+TEST(SolverState, TheLedgerBalancesAfterARestart) {
+  Vessel first = Start();
+  Simulate(&first, 100);
+  Vessel second = ThroughACheckpoint(first, true);
+  Vessel reset = second;
+  for (LedgerRow& row : reset.ledger) {
+    row.added = row.removed = 0;
+  }
+  Simulate(&second, 300);
+  Simulate(&reset, 300);
+  const auto imbalance = [](const Vessel& v, const LedgerRow& row) {
+    double there = 0;
+    for (const Growth& g : v.growth) {
+      there += g.tissue == row.kind ? g.total : 0;
+    }
+    return std::fabs(there - (row.at_start + row.added - row.removed)) / there;
+  };
+  for (const LedgerRow& row : second.ledger) {
+    EXPECT_GT(row.removed, 0) << row.kind;
+    EXPECT_LT(imbalance(second, row), 1e-12) << row.kind;
+  }
+  for (const LedgerRow& row : reset.ledger) {
+    EXPECT_GT(imbalance(reset, row), 0.01) << row.kind;
   }
 }
 
@@ -397,6 +441,33 @@ TEST(SolverState, TheDelayIsComputedFromTheHarmonicsNotStored) {
   p.shear = FirstHarmonic(p.mean_shear, 0.2, -170);
   p.stretch = FirstHarmonic(1, 0.05, 170);
   EXPECT_NEAR(Delay(p), 20, 1e-9);
+}
+
+TEST(SolverState, TheFileSaysInWordsWhatAHarmonicIs) {
+  const std::string path = testing::TempDir() + "solver_state_words.h5";
+  Vessel v = Start();
+  std::string why;
+  abmio::CheckpointWriter writer;
+  ASSERT_EQ(writer.Open(path, {}, &why), Status::kOk) << why;
+  ASSERT_EQ(Write(&writer, "wall/places", &v.places, &why), Status::kOk) << why;
+  ASSERT_EQ(writer.Close(&why), Status::kOk) << why;
+
+  abmio::h5::Id file;
+  ASSERT_EQ(abmio::h5::OpenFile(path, &file, &why), Status::kOk) << why;
+  abmio::h5::StringColumn schema;
+  ASSERT_EQ(abmio::h5::StringColumn::Open(file.get(), "schema", &schema, &why),
+            Status::kOk)
+      << why;
+  std::vector<std::string> text;
+  ASSERT_EQ(schema.Read(0, 1, &text, &why), Status::kOk) << why;
+  ASSERT_EQ(text.size(), 1u);
+  EXPECT_NE(
+      text[0].find("\"doc\":\"(2/T) ∫ x(t) cos(2πt/T) dt over the beat\""),
+      std::string::npos)
+      << text[0];
+  EXPECT_NE(text[0].find("t = 0 at the lowest pressure"), std::string::npos);
+  EXPECT_NE(text[0].find("positive from the heart to the head"),
+            std::string::npos);
 }
 
 TEST(SolverState, AValueThatIsNotDefinedComesBackAsOne) {

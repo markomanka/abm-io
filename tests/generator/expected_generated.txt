@@ -53,7 +53,7 @@ struct TypeTraits<bdm::Cell> {
   static void Visit(V& v) {
     v(Field("position").Unit("um"), &bdm::Cell::position_);
     v(Field("diameter").Unit("um"), &bdm::Cell::diameter_);
-    v(Field("volume").Unit("um3"), &bdm::Cell::volume_);
+    v(Field("volume").Unit("um3").Doc("The cell's volume, kept equal to that of a \"sphere\" of its diameter: π d³ / 6."), &bdm::Cell::volume_);
     v(Field("mother"), &bdm::Cell::mother_);
   }
 };

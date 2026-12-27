@@ -259,6 +259,35 @@ TEST(Schema, ElementTypesAndNames) {
   EXPECT_STREQ(ToString(Status::kBadSchema), "bad schema");
 }
 
+TEST(Schema, DocumentationIsTextAndWrittenOnlyWhereThereIsSome) {
+  Schema s = DemoSchema();
+  const std::string without = ToJson(s);
+  EXPECT_EQ(without.find("\"doc\""), std::string::npos);
+  std::string why;
+  for (const char* good :
+       {"plain", "two\nlines", "π d³ / 6, in µm", "\xf0\x9f\x99\x82"}) {
+    s.types[0].doc = s.types[0].fields[0].doc = good;
+    EXPECT_EQ(Validate(s, &why), Status::kOk) << why;
+  }
+  s.types[0].doc = "a \"quoted\"\nline";
+  EXPECT_NE(ToJson(s).find(R"("doc":"a \"quoted\"\nline","fields")"),
+            std::string::npos)
+      << ToJson(s);
+  // A tab, a lone continuation byte, a cut character, an overlong "/", a
+  // surrogate, a control character in two bytes, a number beyond the last
+  // character, and a byte that starts nothing.
+  for (const char* bad : {"a\tb", "\x80", "\xc3", "\xc0\xaf", "\xed\xa0\x80",
+                          "\xc2\x85", "\xf4\x90\x80\x80", "\xff"}) {
+    s.types[0].doc = "";
+    s.types[0].fields[0].doc = bad;
+    EXPECT_EQ(Validate(s, &why), Status::kBadSchema);
+    EXPECT_NE(why.find("documentation"), std::string::npos) << why;
+    s.types[0].fields[0].doc = "";
+    s.types[0].doc = bad;
+    EXPECT_EQ(Validate(s, &why), Status::kBadSchema);
+  }
+}
+
 TEST(Schema, DescribeDerivesTheDescriptionFromTheVisitFunction) {
   const TypeDescription cell = Describe<demo::Cell>();
   EXPECT_EQ(cell.qualified_name, "demo::Cell");

@@ -20,8 +20,8 @@
 // Visit passes pointers to members, never values, so Describe() derives a
 // type's description without constructing an object, and the library's data
 // visitors bind the object themselves. Optional members of TypeTraits: kId (an
-// explicit type identifier, kept when the type is renamed) and kTerm (an
-// ontology term).
+// explicit type identifier, kept when the type is renamed), kTerm (an ontology
+// term) and kDoc (what the type means, in words).
 #pragma once
 #include <array>
 #include <cstddef>
@@ -167,6 +167,13 @@ struct Field {
     term = t;
     return *this;
   }
+  // What the field means, in words, for whoever opens the file: a formula, a
+  // sign, a direction. UTF-8. Carried in files unchanged and never compared: if
+  // the meaning changes, raise the type's version, which a resume does compare.
+  constexpr Field& Doc(std::string_view d) {
+    doc = d;
+    return *this;
+  }
   // Stores the field with a narrower element type of the same category, such as
   // float32 for a float64 member, in visualization files; checkpoints and the
   // exchange keep full precision. abm-io never converts units, only precision.
@@ -184,6 +191,7 @@ struct Field {
   Role roles = Role::kAll;
   std::string_view unit;
   std::string_view term;
+  std::string_view doc;
   ElementType stored = ElementType::kNone;  // kNone: as in memory
   bool reference = false;
 };
@@ -207,6 +215,7 @@ struct FieldDescription {
   Role roles = Role::kAll;
   std::string unit;
   std::string term;
+  std::string doc;  // what it means, in words; empty if nobody said
   // For a member of enumeration type: its enumerators, in declaration order.
   // The value is stored as the underlying integer (`element`); the names are
   // recorded with it so that a resume can refuse a changed enumeration.
@@ -222,6 +231,7 @@ struct TypeDescription {
   TypeId base = kNoType;  // kNoType: no base type
   uint32_t version = 1;
   std::string term;
+  std::string doc;  // what it means, in words; empty if nobody said
   std::vector<FieldDescription>
       fields;  // this type's own fields; the base's come first
 };
@@ -363,6 +373,12 @@ struct HasTerm : std::false_type {};
 template <class T>
 struct HasTerm<T, std::void_t<decltype(TypeTraits<T>::kTerm)>>
     : std::true_type {};
+
+template <class T, class = void>
+struct HasDoc : std::false_type {};
+template <class T>
+struct HasDoc<T, std::void_t<decltype(TypeTraits<T>::kDoc)>> : std::true_type {
+};
 
 template <class T>
 constexpr ElementType ElementOf() {
@@ -632,6 +648,7 @@ class Describer {
     d.roles = f.roles;
     d.unit = std::string(f.unit);
     d.term = std::string(f.term);
+    d.doc = std::string(f.doc);
     d.stored = f.stored;
     if (f.reference) {
       // Agent identifiers are 64-bit unsigned; on any other member the field
@@ -661,6 +678,9 @@ TypeDescription Describe() {
   }
   if constexpr (detail::HasTerm<T>::value) {
     d.term = Traits::kTerm;
+  }
+  if constexpr (detail::HasDoc<T>::value) {
+    d.doc = Traits::kDoc;
   }
   detail::Describer describer(&d.fields);
   Traits::Visit(describer);

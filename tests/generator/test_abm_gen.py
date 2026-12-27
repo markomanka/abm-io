@@ -24,7 +24,7 @@ def generate(headers, side=None, includes=None):
     for h in includes or []:
         argv += ["--include", h]
     rc = abm_gen.main(argv + headers + ["--"] + INCLUDES)
-    with open(out) if rc == 0 else open(os.devnull) as f:
+    with open(out, encoding="utf-8") if rc == 0 else open(os.devnull) as f:
         return rc, f.read()
 
 
@@ -50,7 +50,7 @@ class Generated(unittest.TestCase):
     def test_matches_the_expected_header(self):
         rc, text = generate([BDM, MODEL], SIDE, ["bdm_like.h", "my_model.h", "bdm_adapter.h"])
         self.assertEqual(rc, 0)
-        with open(os.path.join(HERE, "expected_generated.txt")) as f:
+        with open(os.path.join(HERE, "expected_generated.txt"), encoding="utf-8") as f:
             self.assertEqual(text, f.read())
 
     def test_a_models_base_keeps_its_own_version(self):
@@ -118,8 +118,17 @@ class Errors(unittest.TestCase):
         self.assertNotIn("volume", [m.field for m in cell.members])
         self.assertIn("omit takes only true",
                       self.side_error({"bdm::Cell": {"diameter": {"omit": False}}}))
-        self.assertIn("an omitted field takes no unit or roles",
+        self.assertIn("an omitted field takes no unit, roles or doc",
                       self.side_error({"bdm::Cell": {"diameter": {"omit": True, "unit": "um"}}}))
+
+    def test_documentation_becomes_a_string_literal(self):
+        self.gen.apply_side_file({"bdm::Cell": {
+            "volume": {"doc": 'a "b" \\ c\nd µ '}, "diameter": {"doc": None}}})
+        text = self.gen.render(["bdm_like.h"], ["bdm_like.h"])
+        self.assertIn('Field("volume").Doc("a \\"b\\" \\\\ c\\nd µ")', text)
+        self.assertIn('Field("diameter"),', text)
+        self.assertIn("doc has a control character",
+                      self.side_error({"bdm::Cell": {"diameter": {"doc": "a\tb"}}}))
 
     def test_roles_can_be_none(self):
         self.gen.apply_side_file({"bdm::Cell": {"volume": {"roles": []}}})
