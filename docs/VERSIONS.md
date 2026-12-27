@@ -81,7 +81,7 @@ Until all five hold, the version stays below 1.0.0 however complete the library 
 
 ## Cutting a version
 
-The numbers appear in four places and must agree. The checklist:
+The numbers appear in these places and must agree. The checklist:
 
 1. `CMakeLists.txt`: `project(abmio VERSION x.y.z …)`.
 2. `CITATION.cff`: `version` and `date-released`.
@@ -89,6 +89,8 @@ The numbers appear in four places and must agree. The checklist:
    their entry in `docs/RATIONALE.md`, and the measurements behind them by their section in
    `docs/FINDINGS.md`. This section is the release's description, and is what Zenodo preserves.
 4. `.zenodo.json`: nothing version-specific, but check the authors and the related identifiers.
+5. `README.md`: the *Status* paragraph, and the version in the `find_package` example and the sentence after it.
+6. `docs/INTEGRATION.md`: the table and the list under *What is built*, read against the code.
 
 A patch version is made on a branch `maint/x.y`, started at the tag it corrects, when `main` already holds
 what a patch version may not carry; the correction goes to `main` as well.

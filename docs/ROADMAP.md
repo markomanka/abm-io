@@ -34,8 +34,9 @@ by tests and fuzzing seeds.
 
 ## Principles
 
-- **Performance is a requirement.** Every change runs the benchmarks on a dedicated machine, and a slowdown
-  beyond the agreed tolerance blocks it.
+- **Performance is a requirement.** Changes are to be benchmarked on a dedicated machine, and a slowdown
+  beyond the agreed tolerance is to block them. There is no such machine yet (`docs/QUALITY-GATES.md`), so
+  today nothing blocks a slowdown.
 - **Untrusted input is expected.** Every decoder validates its input and is fuzzed.
 - **Formats are documented and versioned.** Files carry their schema, and readers keep supporting older versions.
 - **Simulators keep their models.** Adapters describe existing types; models need no changes.

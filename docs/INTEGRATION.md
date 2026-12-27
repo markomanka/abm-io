@@ -1,7 +1,8 @@
 # abm-io integration contract
 
-**Status:** draft for review, October 2026. Once agreed, this document becomes the specification that the
-headers, the generator and the adapters implement.
+**Status:** the specification that the headers, the generator and the adapters implement. The questions it left
+open were settled in October 2026 (*Decisions*, below). It describes the whole design in the present tense,
+including parts that do not exist yet; *What is built* says which. It may change before 1.0.0.
 
 ## Why abm-io exists
 
@@ -34,16 +35,45 @@ in a documented format.
 
 ## Architecture
 
-| Layer | Responsibility | State |
-| --- | --- | --- |
-| Schema | Describes agent and behaviour types: their fields, field types, units and roles | In progress: descriptions, identifiers, the visitor protocol (`include/abmio/schema.h`) and the generator `abm-gen`; its validation on BioDynaMo next |
-| Codecs | Packs fields into rows or columns; delta encoding against a previous frame; compression | Prototype, tested and fuzzed |
-| Exchange | Packs and unpacks agents for neighbouring processes into receiver-owned memory (arenas) | Prototype, tested with MPI; packs the fields with the exchange role through the visitor protocol |
-| Containers | Checkpoint files (HDF5) and visualization files (VTKHDF) | In progress: the LZ4 filter is registered and tested (`include/abmio/h5lz4.h`); the binding is being chosen by the comparison in `bench/h5binding/` (`docs/RATIONALE.md`, entry 12) |
-| Adapters | Connect a simulator: BioDynaMo (generated), PhysiCell (hand-written) | To build |
+| Layer | Responsibility |
+| --- | --- |
+| Schema | Describes agent and behaviour types: their fields, field types, units and roles |
+| Codecs | Packs fields into rows or columns; delta encoding against a previous frame; compression |
+| Exchange | Packs and unpacks agents for neighbouring processes into receiver-owned memory (arenas) |
+| Containers | Checkpoint files (HDF5) and visualization files (VTKHDF) |
+| Adapters | Connect a simulator: BioDynaMo (generated), PhysiCell (hand-written) |
 
 Each layer uses only the layers above it. A simulator can use the schema and containers without the exchange
 layer (PhysiCell runs on shared memory), or the exchange without containers.
+
+### What is built
+
+Checked against the code on 27 December 2026, at version 0.5.1. Versions to come are in
+[VERSIONS.md](VERSIONS.md).
+
+| Layer | State |
+| --- | --- |
+| Schema | Released: descriptions, identifiers, the visitor protocol (`include/abmio/schema.h`, `visit.h`) and `abm-gen`, checked in CI on BioDynaMo's own classes |
+| Codecs | A prototype, tested and fuzzed: rows and columns, and the delta codec (`include/abmio/codec.h`) |
+| Exchange | A prototype, tested with MPI, on the test model of `include/abmio/model.h` only; the library API is for 0.6.0 |
+| Containers | Checkpoints released, on HDF5's C API ([RATIONALE.md](RATIONALE.md), entry 12), with networks; visualization files not built, for 0.7.0 |
+| Adapters | BioDynaMo: abm-io's half released (`include/abmio/biodynamo.h`, `cmake/abmioGenerate.cmake`), the other half belongs to the fork (entry 15); PhysiCell: not built, for 0.8.0 |
+
+**Specified below, and not in the library yet:**
+
+- *Schema evolution:* reading a file whose schema differs. Today every difference between file and model is
+  refused: there are no defaults for missing fields, no converters, and no way to accept a changed schema. Only a
+  changed component can be accepted, by name.
+- *Checkpoint files:* continuum fields under `/environment`; the producer and the creation time as attributes
+  of the file's root (`abmio.Provenance` has fields for abm-io's version and the time); one file shared by all
+  processes through parallel HDF5.
+- *Compression:* `auto`, and gzip. The writer's choice is LZ4 or none (`CheckpointOptions::lz4`); the rule for
+  `auto` exists only in the Rust experiment (`rust/src/policy.rs`).
+- *Exchange:* variable-size data; schemas carried in the messages; the difference from the previous frame kept
+  per neighbour, where today the caller keeps that frame and calls the codec; the optional MPI module.
+- *Files for visualization:* all of it.
+- *Performance contract:* the dedicated machine, so no benchmark blocks a change today
+  ([QUALITY-GATES.md](QUALITY-GATES.md)).
 
 ## The schema
 
