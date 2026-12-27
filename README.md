@@ -7,10 +7,12 @@ Checkpoints, exchange of agents between processes, and files for visualization, 
 multicellular biology. abm-io is built for BioDynaMo and PhysiCell first, and is meant to be adopted by other
 simulators as well.
 
-**Status:** early development (0.3). The exchange codecs work, are tested and fuzzed; the schema, the
-generator `abm-gen` and checkpoint files are released, and a restored run ends exactly like an uninterrupted
-one. Exchange as a library API, visualization files and the adapters are being built (`docs/VERSIONS.md`).
-The API and the file formats will change before 1.0.
+**Status:** early development; the newest release is 0.5.1. Released: the schema, the generator `abm-gen`,
+checkpoint files, networks in them, the CMake package, and abm-io's half of the BioDynaMo adapter. In this
+repository's tests, a restored run ends exactly like an uninterrupted one; inside BioDynaMo that is still to
+be shown. The exchange is a prototype on a test model. Visualization files and the PhysiCell adapter are not
+built yet. `docs/VERSIONS.md` has the plan, and `docs/INTEGRATION.md`, *What is built*, the state of each
+part. The API and the file formats may change before 1.0.
 
 ## Why
 
@@ -36,6 +38,8 @@ simulators connect.
 | `tests/` | Unit, corruption, codec, physics and MPI tests |
 | `fuzz/` | Fuzz harnesses for every decoder |
 | `bench/` | Benchmarks and baselines; `bench/h5binding/`, the HighFive-or-C-API comparison |
+| `tools/abm-gen/` | The generator `abm-gen`, and BioDynaMo's side file |
+| `rust/` | The Rust decoder experiment and its proofs, off by default |
 | `docs/INTEGRATION.md` | The integration contract: schema, checkpoint files, exchange, visualization files |
 | `docs/ROADMAP.md` | Milestones and how progress is tracked |
 | `docs/FINDINGS.md` | Measurements and observations behind the design |
@@ -46,6 +50,7 @@ simulators connect.
 | `docs/GENERATOR.md` | How `abm-gen` writes type descriptions from a simulator's C++ headers |
 | `docs/STORAGE-BACKENDS.md` | A design note: one contract, several places to put the bytes |
 | `docs/LATENCY.md` | A design note: what a step waits for, what threading may change, and the experiments deciding it |
+| `docs/AUTHORING.md` | A design note: what descriptions would need so that tools above abm-io can be generated from them |
 | `docs/LEARNED-OPERATIONS.md` | A design note: keeping learned operations and live experimental data possible |
 | `docs/SAVE-FAILURES.md` | A proposal: another folder, or a question to the user, when a checkpoint cannot be saved |
 | `docs/STRUCTURES.md` | A design note: networks and meshes, for the matrix, vessels and scaffolds around cells |
@@ -75,11 +80,11 @@ To use abm-io from another CMake project, install it and find it as a package:
 cmake -S . -B build -G Ninja -DABMIO_BUILD_TESTS=OFF -DABMIO_BUILD_BENCHMARKS=OFF -DCMAKE_INSTALL_PREFIX=<prefix>
 cmake --build build && cmake --install build
 # in the other project, configured with -DCMAKE_PREFIX_PATH=<prefix>:
-#   find_package(abmio 0.3 REQUIRED)
+#   find_package(abmio 0.5 REQUIRED)
 #   target_link_libraries(my_target PRIVATE abmio::abmio)
 ```
 
-Before 1.0.0 a request for 0.3 accepts 0.3.x only, since a minor version may change formats and the API.
+Before 1.0.0 a request for 0.5 accepts 0.5.x only, since a minor version may change formats and the API.
 `abmio_HDF5` tells the other project whether the installation has the checkpoint container. `tests/install`
 is such a project, built by CI against an installation.
 

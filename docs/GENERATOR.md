@@ -2,8 +2,9 @@
 
 `abm-gen` writes the `abmio::TypeTraits` specialisations of a simulator's agent and behaviour types
 (`docs/INTEGRATION.md`, "How a simulator describes its types") from the simulator's C++ headers, so that a
-model's types are described without anyone writing their visit functions by hand. It is milestone 1's issue
-#9; issue #10 validates it on BioDynaMo.
+model's types are described without anyone writing their visit functions by hand. It was milestone 1's
+issue #9; issue #10 validated it on BioDynaMo's classes, and CI repeats that check on every change
+(*BioDynaMo's own classes*, below).
 
 ## What it produces
 

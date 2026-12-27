@@ -7,6 +7,12 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- The documents read against the code on 27 December 2026, and corrected where they had fallen behind. The
+  README still gave 0.3 as the version; the contract still called the HDF5 binding undecided and described, in
+  the present tense, parts that do not exist. `docs/INTEGRATION.md` now has one place for the state of each
+  part, *What is built*, with a list of what is specified and not yet in the library; `SECURITY.md` names all
+  four fuzzed decoders and says how a release is corrected; and the checklist for cutting a version includes
+  the places that were missed. No code, format or decision changes.
 - Read on 26 December 2026 (`docs/FINDINGS.md`, *Other work read*): Gell, whose published cells give the first
   measurement of the byte shuffle on a real model's columns, 21 % fewer bytes in single precision, not enough
   to change decision 17; and Rattle, a proved Rust-like language, not suitable for a library called from C++.
