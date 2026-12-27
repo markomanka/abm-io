@@ -265,7 +265,20 @@ it is true of all of them:
 | --- | --- | --- |
 | Shape, origin, spacing | where the values are | where they were when the grid was made |
 | Map: where each point of the grid is now | none | required |
-| When it was made | none | required: after a new grid, cells wait one hour of model time before they read concentrations, and a resume must not start or skip that hour |
+| When it was made | none | optional, as information: no resume needs it |
+
+The map is needed at every checkpoint, since most steps make no new grid. How much each voxel has stretched since the grid was
+made follows from the map; the reverse does not hold, as a stretch does not say where the tissue is. A simulator that keeps the
+stretch itself, step after step, rather than working it out from the map, has to save that too, or a resumed run may differ in the last
+digits.
+
+A checkpoint is written at the end of a step, whose order the model has fixed: cells read the concentrations and act; the wall moves,
+the grid is made again if needed, and flow is solved again if due; the substances diffuse for the whole step. So cells always read
+values that have diffused since the last grid, and nothing else has to be saved for them. That rests on a step of one
+hour, against the ten minutes the substances need after a new grid; a step shorter than that would need another look.
+
+`tests/checkpoint_tissue_grid_test.cc` tries this in toy form, in one dimension and with tables of its own: a run stopped right after a
+new grid, or between two, equals one never stopped, to the bit. Without the map the resume goes ahead, and the run is another.
 
 Regular grids come first, since the model needs no other. A new grid may have another shape; each checkpoint carries its own.
 
@@ -296,7 +309,6 @@ move with the tissue, because making the grid again would blur them for good. Su
 
 **Open:**
 
-- What cells act on during the hour after a new grid. If it is the last concentrations they read, those are part of the state too.
 - Whether the map gives the corners of the voxels or their centres. Volumes need the corners.
 - How such a field is shown. A mapped grid is not image data; as an unstructured grid it can be shown, in a larger file.
 
