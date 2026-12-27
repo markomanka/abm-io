@@ -8,8 +8,9 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 ## Unreleased
 
 - What continuum fields must leave room for (`docs/STRUCTURES.md`), recorded before `/environment` is designed: grids
-  attached to tissue that moves, described once with a map to where the tissue is now and the time they were made, and
-  statements of what a field's numbers are, checked as units are. Proposals, not decided. The toy vessel's test follows the model's corrected limit for the delay, against the
+  attached to tissue that moves, described once with a map to where the tissue is now, and statements of what a field's
+  numbers are, checked as units are. A toy of such a grid restarts exactly, right after a new grid and between two
+  (`tests/checkpoint_tissue_grid_test.cc`). Proposals, not decided. The toy vessel's test follows the model's corrected limit for the delay, against the
   shear of the healthy vessel, and shows that a row added later, unlike a field, stops no older checkpoint.
 - **What a field means, in words, beside its unit** (part of #127): `Field::Doc` and, for a type, `kDoc`; `doc` in
   `abm-gen`'s side file. The text goes into `/schema` as `doc`, only where there is some, so files of models without it

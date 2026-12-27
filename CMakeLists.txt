@@ -152,7 +152,8 @@ if(ABMIO_BUILD_TESTS)
                                     tests/store_test.cc tests/resume_test.cc tests/network_test.cc
                                     tests/checkpoint_acceptance_test.cc tests/checkpoint_behaviours_test.cc
                                     tests/checkpoint_enum_test.cc tests/checkpoint_map_test.cc
-                                    tests/checkpoint_declared_test.cc tests/checkpoint_solver_state_test.cc)
+                                    tests/checkpoint_declared_test.cc tests/checkpoint_solver_state_test.cc
+                                    tests/checkpoint_tissue_grid_test.cc)
     target_include_directories(abmio_hdf5_tests PRIVATE src)
     target_link_libraries(abmio_hdf5_tests PRIVATE abmio abmio_h5binding GTest::gtest_main abmio_flags)
     gtest_discover_tests(abmio_hdf5_tests DISCOVERY_TIMEOUT 120 PROPERTIES LABELS container)
