@@ -52,7 +52,7 @@ simulators connect.
 | `docs/LATENCY.md` | A design note: what a step waits for, what threading may change, and the experiments deciding it |
 | `docs/AUTHORING.md` | A design note: what descriptions would need so that tools above abm-io can be generated from them |
 | `docs/LEARNED-OPERATIONS.md` | A design note: keeping learned operations and live experimental data possible |
-| `docs/SAVE-FAILURES.md` | A proposal: another folder, or a question to the user, when a checkpoint cannot be saved |
+| `docs/SAVE-FAILURES.md` | Decided, not built: another folder, or a question to the user, when a checkpoint cannot be saved, and how the user is told |
 | `docs/STRUCTURES.md` | A design note: networks and meshes, for the matrix, vessels and scaffolds around cells |
 
 ## Build and test

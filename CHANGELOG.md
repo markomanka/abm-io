@@ -7,10 +7,16 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- **Decided on 28 December 2026, not built.** When a checkpoint cannot be saved (`docs/SAVE-FAILURES.md`): folders tried in order
+  and a hook that may ask; a sequence number in the manifest, and how far behind an older checkpoint is; abm-io deletes only its own
+  unfinished file, and says so; at a restart it waits for a missing folder, up to a time limit that
+  its warning states, with the option that changes it. For this abm-io gets one channel for messages,
+  which a simulator connects to its own log. And continuum fields enter checkpoints after the exchange and before visualization
+  files (`docs/VERSIONS.md`); a grid attached to tissue without its map will be refused.
 - What continuum fields must leave room for (`docs/STRUCTURES.md`), recorded before `/environment` is designed: grids
   attached to tissue that moves, described once with a map to where the tissue is now, and statements of what a field's
   numbers are, checked as units are. A toy of such a grid restarts exactly, right after a new grid and between two
-  (`tests/checkpoint_tissue_grid_test.cc`). Proposals, not decided. The toy vessel's test follows the model's corrected limit for the delay, against the
+  (`tests/checkpoint_tissue_grid_test.cc`). Proposals. The toy vessel's test follows the model's corrected limit for the delay, against the
   shear of the healthy vessel, and shows that a row added later, unlike a field, stops no older checkpoint.
 - **What a field means, in words, beside its unit** (part of #127): `Field::Doc` and, for a type, `kDoc`; `doc` in
   `abm-gen`'s side file. The text goes into `/schema` as `doc`, only where there is some, so files of models without it
@@ -22,7 +28,7 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
   what is open. All but a mesh fits in tables and records of the simulator's own types, as a new test shows in toy
   form (`tests/checkpoint_solver_state_test.cc`): a run stopped between two calls of an outside solver calls it again
   at the same hours, and its ledger of what was added and removed still balances. A value that is not defined is a NaN,
-  and comes back as one. `docs/VERSIONS.md` proposes when continuum fields enter checkpoints, which no version said.
+  and comes back as one.
 - The documents read against the code on 27 December 2026, and corrected where they had fallen behind. The
   README still gave 0.3 as the version; the contract still called the HDF5 binding undecided and described, in
   the present tense, parts that do not exist. `docs/INTEGRATION.md` now has one place for the state of each
