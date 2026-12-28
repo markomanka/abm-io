@@ -248,7 +248,7 @@ abm-io:**
 ### What continuum fields must leave room for
 
 Recorded on 27 December 2026, before `/environment` is designed. The requirements are ATHEoRyOfeverything's (R9 to R15 in its
-[`docs/pulsation-and-concentrations.md`](https://github.com/markomanka/ATHEoRyOfeverything/blob/bfbc486/docs/pulsation-and-concentrations.md));
+[`docs/pulsation-and-concentrations.md`](https://github.com/markomanka/ATHEoRyOfeverything/blob/4c11d8c/docs/pulsation-and-concentrations.md));
 the proposals are abm-io's, and none is decided.
 
 **The problem.** A wall that moves through a grid fixed in space leaves its substances behind, and that acts as a pump nobody
@@ -279,6 +279,10 @@ hour, against the ten minutes the substances need after a new grid; a step short
 
 `tests/checkpoint_tissue_grid_test.cc` tries this in toy form, in one dimension and with tables of its own: a run stopped right after a
 new grid, or between two, equals one never stopped, to the bit. Without the map the resume goes ahead, and the run is another.
+
+**A grid attached to tissue without its map is refused**, when it is written and when it is read: the model asked for this on 28 December
+2026, after that result. Until `/environment` exists the check is the simulator's. A table that is missing is refused when it is asked for;
+what nothing prevents is a simulator that does not ask, and takes the positions from the origin and the spacing.
 
 Regular grids come first, since the model needs no other. A new grid may have another shape; each checkpoint carries its own.
 

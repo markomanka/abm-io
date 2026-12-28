@@ -48,12 +48,15 @@ validation inside a released BioDynaMo remains part of what 1.0.0 means. For 0.7
 exporter now exists in a contributor's fork of BioDynaMo; abm-io's VTKHDF goes ahead independently, and the
 interface abm-io proposed for sharing member lookups with that exporter is in `docs/GENERATOR.md`.
 
-**Continuum fields in checkpoints: proposed on 27 December 2026, not decided.** `/environment` is specified and not
-in the library, and no version above says when it comes. The proposal: before the VTKHDF files of 0.7.0, which need
-the same description of a grid. It does not depend on the exchange, so it may come before 0.6.0 if a simulator is ready
-to save its substances first, as ATHEoRyOfeverything's port to BioDynaMo will be (`docs/STRUCTURES.md`). It changes
-the format, so it needs a minor version, and its number is chosen then. What its design must leave room for is in
-`docs/STRUCTURES.md`: grids attached to tissue that moves, and statements of what a field's numbers are. Regular grids come first.
+**Continuum fields in checkpoints: decided on 28 December 2026.** `/environment` is specified and not in the library, and no version
+above said when it comes. It comes after the exchange of 0.6.0 and before the VTKHDF files of 0.7.0, which need the same description of a
+grid. The exchange goes first because running on many processes matters to every user of a simulator, while the model that needs these fields,
+ATHEoRyOfeverything, is still being tuned; if its port were ready to save substances before the exchange is finished, the order would be
+looked at again. It changes the format, so it needs a minor version, and its number is chosen then. What its design must leave
+room for is in `docs/STRUCTURES.md`: grids attached to tissue that moves, and statements of what a field's numbers are. Regular grids come first.
+
+**When a save fails: decided on 28 December 2026** (`docs/SAVE-FAILURES.md`). The part for a single process is built before the exchange and
+released with it, in 0.6.0.
 
 Install rules and the CMake package (`find_package(abmio)`) were planned for packaging and arrived after
 0.3.0, on 12 December 2026, because the BioDynaMo fork consumes abm-io as an installed package rather than

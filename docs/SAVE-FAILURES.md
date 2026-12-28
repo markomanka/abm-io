@@ -1,8 +1,8 @@
 # When a checkpoint cannot be saved
 
-A proposal for 0.6.0, of 26 December 2026. **Nothing here is built, and nothing is decided**: the questions
-at the end are for the owner. It starts from one of his: when the disk is full, is the user told and offered
-another place, or is everything lost?
+A design for 0.6.0. Proposed on 26 December 2026, **decided on 28 December 2026** (*Decided*, at the end), and not
+built. It starts from a question of the owner's: when the disk is full, is the user told and offered another place, or
+is everything lost?
 
 Related: [INTEGRATION.md](INTEGRATION.md), *Checkpoint files*, is the contract; [RATIONALE.md](RATIONALE.md)
 entry 10 is the rule that a checkpoint is visible only when complete; [FINDINGS.md](FINDINGS.md), *A disk
@@ -26,7 +26,7 @@ simulator would have to write that part itself, and it is easy to get wrong in t
 stops to ask would hold an allocation until it expires. Asking is for the simulator, which knows whether
 anyone is there. abm-io's part is to make the answers easy to carry out.
 
-## The proposal
+## The design
 
 **1. A list of folders, tried in order.** Given before the run. A save that fails with `kIo` in the first is
 made again, whole, in the next. A refusal for any other reason, such as a description that does not
@@ -69,22 +69,71 @@ Status FindNewest(const std::vector<std::string>& folders, FoundCheckpoint* out,
 `PrepareCheckpoint`, `CommitCheckpoint` and `FindLatest` stay as they are, for simulators that prefer to do
 this themselves.
 
+## How the user is told
+
+Until now nothing was designed for this: abm-io returns an answer and a sentence, prints nothing, and has no way to say
+something while it works. Trying another folder, deleting a file and waiting are things a user must hear about, so abm-io gets
+**one channel for messages**, which the simulator connects to its own log:
+
+```cpp
+struct Notice {
+  enum Level { kInfo, kWarning, kError } level = kInfo;
+  std::string text;  // a whole sentence, with the folder or file it is about
+};
+using Notify = std::function<void(const Notice&)>;
+```
+
+| What happened | Level |
+| --- | --- |
+| An unfinished file was deleted: its path and size | information |
+| A folder failed and the next one is tried; the checkpoint is not where it was expected | warning |
+| A folder is missing at restart, and abm-io is waiting for it: how long at most, and which option changes that | warning, repeated |
+| The save failed in every folder | error, besides the answer returned |
+
+- **Messages inform, the hook asks.** A message expects no answer, so a simulator may connect the messages and leave the hook empty.
+- **Without a connection, warnings and errors go to the standard error stream**, so that none is lost in silence.
+  Information is dropped.
+- With many processes, one of them speaks. With checkpoints written behind the simulation, a message may come from the writing
+  thread, and the simulator's function must allow it.
+- The log cannot be a file of abm-io's: the disk it would be written to may be the one that is full.
+
+BioDynaMo has a log with the same three levels (`Log::Info`, `Log::Warning`, `Log::Error`), so the fork's part is a function of a
+few lines. How its users are asked, and whether they are, is the fork's to design.
+
 ## What makes it harder than a loop
 
-**Which checkpoint is the newest.** Each folder has its own `latest`, and nothing in them says which is
-newer: names are free text, clocks differ between machines, and the step goes back when a run is resumed
-from an older checkpoint. *Proposed:* the manifest carries a sequence number, one more than the highest this
-run has seen in any folder. That raises the manifest's format to 2, which older readers refuse by name, as
-they already do.
+**Which checkpoint is the newest, and how far behind the others are.** Each folder has its own `latest`, and nothing in them
+says which is newer: names are free text, clocks differ between machines, and the step goes back when a run is resumed
+from an older checkpoint. So the manifest carries a **sequence number**, one more than the highest this run has seen in any folder.
+That raises the manifest's format to 2, which older readers refuse by name, as they already do.
 
-**A folder that is not there at restart.** If the newest checkpoint is on a disk that is no longer plugged
-in, the restart would quietly continue from an older one. *Proposed:* `FindNewest` lists the folders it
-could not read and refuses to choose unless told to go on without them, in the spirit of the strict resume
-(entry 11). A folder that was never used is not an error if it can be reached and is empty.
+The number orders checkpoints; it does not say what is lost by using an older one. So the manifest also carries the **step and
+the simulated time**, and after each save every folder that can be reached is told, in a small file, which checkpoint is
+now the newest, where it is, and those three values. A restart can then say, for instance: *the newest checkpoint is number 41, at
+step 4100, in a folder that is missing; the newest here is number 38, at step 3800*. That file is written if possible: where it could
+not be, the distance is unknown, and the message says so.
 
-**Room taken by the attempt that failed.** Its `.tmp` file stays, on a disk that has none to spare.
-*Proposed:* the writer deletes the `.tmp` file it was writing itself, and nothing else. A complete
-checkpoint is never deleted to make room: which ones to keep remains the caller's choice.
+**A folder that is not there at restart.** If the newest checkpoint is on a disk that is no longer plugged in, the
+restart would quietly continue from an older one. So abm-io **warns and waits, up to a time limit**, since waiting has a cost: on a
+cluster it uses up the allocation. It looks again at intervals. The first warning says everything needed to act, and later ones
+repeat the time left:
+
+> The folder /media/usb/run7 cannot be read. The newest checkpoint is there: number 41, step 4100. The newest that can be read is
+> number 38, step 3800. Waiting for the folder for 10 minutes at most, until 07:36; then the restart stops, and nothing is lost. To
+> wait longer, or not at all, change `wait_for_folders` (now 10 minutes).
+
+- **The wait ends** when the folder is back; when the simulator answers through the hook: go on without it, wait longer, or stop; or at
+  the limit. At the limit the restart **stops** with an error that names the option again. It never goes on from the older checkpoint by
+  itself.
+- **The limit is 10 minutes unless the simulator sets another**: enough to plug in a disk, little on an allocation. Zero means
+  not to wait. The value is a guess, to be looked at again with use.
+- The warning names abm-io's option. A simulator that gives its users another name for it passes that name on, so that the message
+  tells them something they can change.
+- A folder that was never used is not an error if it can be reached and is empty.
+
+**Room taken by the attempt that failed.** Its `.tmp` file stays, on a disk that has none to spare. The writer deletes the
+`.tmp` file it was writing itself, and nothing else, and says so in a message with the file's path and size. A complete checkpoint is never
+deleted to make room: which ones to keep remains the caller's choice.
 
 **Runs of many processes.** One process may fail while the others succeed, and the parts of a checkpoint
 must be together. So all of them must learn of the failure, and all must write again in the same folder. The
@@ -112,16 +161,20 @@ With the failures `tests/disk_failure_test.cc` already produces: a part cut at a
 flush failing in turn. For each, with two folders: the checkpoint is in the second, restores exactly, and
 `FindNewest` returns it. Then: the hook makes room and *try again* succeeds; the hook names a third folder;
 no hook and no room return every reason, with the previous checkpoint in force; a folder missing at restart
-is reported; with two processes and one failing, both parts end in the same folder.
+is waited for, with a warning that names the distance, the limit and the option that changes it, and the wait ends in each of its ways, at the limit included; every deletion
+and every change of folder gives its message, and without a connection the warnings reach the standard error stream; with two processes and one failing, both parts end in the same folder.
 
-## Questions for the owner
+## Decided
 
-1. **Both parts, or the list alone first?** Recommended: both. The list serves clusters, the hook serves
-   someone at a desk, and they share all the difficult parts above.
-2. **A sequence number in the manifest?** Recommended: yes. The alternative, reading the step from each
-   checkpoint, changes no format but picks wrongly after a resume from an older one.
-3. **May abm-io delete its own failed `.tmp`?** Recommended: yes, that file only.
-4. **Refuse a restart when a folder cannot be read?** Recommended: yes, with a way to go on.
-5. **Is 0.6.0 the place?** Recommended: yes. It adds to the interface and changes the manifest, so it needs
-   a minor version, and it needs the transport interface that 0.6.0 brings. The part for a single process
-   could come first.
+By the owner, on 28 December 2026:
+
+1. **Both parts**, the list of folders and the hook. The channel for messages above follows from this, and from 3 and 4.
+2. **A sequence number in the manifest**, and the distance between checkpoints made known.
+3. **abm-io may delete its own failed `.tmp`**, that file only, **with a log**.
+4. **When a folder cannot be read at restart, abm-io waits and issues a warning**, up to a time limit, since waiting has a
+   cost. The warning says that there is a limit, which one, and how to change it. The proposal had been to refuse at once.
+5. **The part for a single process is built first**, on `main`, and released with 0.6.0. The part for many processes needs the
+   transport interface of 0.6.0 (#84).
+
+The rest of this note, such as the names in the sketches, the small file that tells the distance and the 10 minutes, is
+how these are meant to be met, and may change as they are built.
