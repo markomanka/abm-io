@@ -52,6 +52,9 @@ struct SaveAnswer {
 struct SavePolicy {
   std::vector<std::string> folders;
   std::function<SaveAnswer(const SaveFailure&)> on_failure;  // may be empty
+  Notify notify;  // where messages go; see "How the user is told"
+  std::chrono::seconds wait_for_folders{600};         // at a restart; 0: do not wait
+  std::string wait_option_name = "wait_for_folders";  // as the simulator's users know it
 };
 
 // `write` writes this process's part into the directory it is given, and may
@@ -61,8 +64,9 @@ Status SaveCheckpoint(const std::string& checkpoint, SavePolicy* policy,
                                                  std::string* why)>& write,
                       std::string* saved_in, std::string* why);
 
-// The newest checkpoint of all the folders.
-Status FindNewest(const std::vector<std::string>& folders, FoundCheckpoint* out,
+// The newest checkpoint of all the policy's folders. It takes the policy, and not
+// the folders alone, because it may have to warn, wait and ask.
+Status FindNewest(const SavePolicy& policy, FoundCheckpoint* out,
                   std::vector<std::string>* unreachable, std::string* why);
 ```
 
@@ -83,6 +87,12 @@ struct Notice {
 using Notify = std::function<void(const Notice&)>;
 ```
 
+**It is set for each object, never for the whole process**: in the options a writer or a reader is opened with
+(`CheckpointOptions`), and in the save policy. One process may hold several simulations, and each must be
+able to send its messages to its own log. BioDynaMo can hold several, with one active at a time, as its fork reports. So abm-io
+has no function that sets a channel for everyone, and an object that was given none uses the standard error stream, whatever
+the others were given.
+
 | What happened | Level |
 | --- | --- |
 | An unfinished file was deleted: its path and size | information |
@@ -94,8 +104,10 @@ using Notify = std::function<void(const Notice&)>;
 - **Without a connection, warnings and errors go to the standard error stream**, so that none is lost in silence.
   Information is dropped.
 - With many processes, one of them speaks. With checkpoints written behind the simulation, a message may come from the writing
-  thread, and the simulator's function must allow it.
+  thread, and the simulator's function must allow it. So must a function shared by simulations that save from different threads.
 - The log cannot be a file of abm-io's: the disk it would be written to may be the one that is full.
+- **The save policy also carries the limit for waiting and the name of the simulator's own option** (`wait_for_folders` and
+  `wait_option_name` in the sketch), so that a warning names something the user can change.
 
 BioDynaMo has a log with the same three levels (`Log::Info`, `Log::Warning`, `Log::Error`), so the fork's part is a function of a
 few lines. How its users are asked, and whether they are, is the fork's to design.
@@ -128,7 +140,7 @@ repeat the time left:
 - **The limit is 10 minutes unless the simulator sets another**: enough to plug in a disk, little on an allocation. Zero means
   not to wait. The value is a guess, to be looked at again with use.
 - The warning names abm-io's option. A simulator that gives its users another name for it passes that name on, so that the message
-  tells them something they can change.
+  tells them something they can change. BioDynaMo will set its own limit and pass its own option's name (agreed on 28 December 2026).
 - A folder that was never used is not an error if it can be reached and is empty.
 
 **Room taken by the attempt that failed.** Its `.tmp` file stays, on a disk that has none to spare. The writer deletes the
@@ -146,6 +158,19 @@ disk is not.
 failure arrives when the simulation has moved on, so the copy must be kept until a save succeeds or is given
 up, and the hook runs on the writing thread. A later checkpoint waits meanwhile.
 
+**Two threads saving at once need a thread-safe HDF5.** That is a build with one lock around the whole library: the saves are then
+safe, and take turns inside HDF5. With any other build, two threads must not be in HDF5 at the same time, whichever
+simulations or files they work on. BioDynaMo has one active simulation at a time, so it will not save two at once (its fork, 28 December 2026).
+Builds looked at on 28 December 2026. Thread-safe: conda-forge's 2.2.0 and 2.3.0 without MPI, on Linux and on macOS, both
+Intel and Apple silicon; conda-forge's 2.3.1 with MPI (MPICH on Linux and Apple silicon, Open MPI on Intel macOS); Ubuntu
+24.04's 1.10.10 without MPI. **Not thread-safe: Ubuntu 24.04's 1.10.10 with Open MPI.** Not looked at: Ubuntu 26.04's, Ubuntu's with
+MPICH, and Homebrew's.
+
+*Open:* abm-io could ask HDF5 while running (`H5is_library_threadsafe`) and refuse a second save while one is going on, if the
+build is not thread-safe. It would need a count shared by the whole process, and would not see the simulator's own calls to HDF5.
+Checkpoints written behind the simulation raise the same question ([FINDINGS.md](FINDINGS.md), *Checkpoints written behind the
+simulation*), so it is best settled with them.
+
 ## What it cannot do
 
 - Save a run whose process is killed, or whose simulator ignores the answer.
@@ -162,7 +187,7 @@ flush failing in turn. For each, with two folders: the checkpoint is in the seco
 `FindNewest` returns it. Then: the hook makes room and *try again* succeeds; the hook names a third folder;
 no hook and no room return every reason, with the previous checkpoint in force; a folder missing at restart
 is waited for, with a warning that names the distance, the limit and the option that changes it, and the wait ends in each of its ways, at the limit included; every deletion
-and every change of folder gives its message, and without a connection the warnings reach the standard error stream; with two processes and one failing, both parts end in the same folder.
+and every change of folder gives its message, and with two policies in one process each message reaches its own policy's function only, and without a connection the warnings reach the standard error stream; with two processes and one failing, both parts end in the same folder.
 
 ## Decided
 
@@ -175,6 +200,8 @@ By the owner, on 28 December 2026:
    cost. The warning says that there is a limit, which one, and how to change it. The proposal had been to refuse at once.
 5. **The part for a single process is built first**, on `main`, and released with 0.6.0. The part for many processes needs the
    transport interface of 0.6.0 (#84).
+6. **Messages are connected for each writer, reader and save policy, never once for the whole process** (decided later the same
+   day), since one process may hold several simulations.
 
 The rest of this note, such as the names in the sketches, the small file that tells the distance and the 10 minutes, is
 how these are meant to be met, and may change as they are built.

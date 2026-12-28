@@ -11,7 +11,7 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
   and a hook that may ask; a sequence number in the manifest, and how far behind an older checkpoint is; abm-io deletes only its own
   unfinished file, and says so; at a restart it waits for a missing folder, up to a time limit that
   its warning states, with the option that changes it. For this abm-io gets one channel for messages,
-  which a simulator connects to its own log. And continuum fields enter checkpoints after the exchange and before visualization
+  which a simulator connects to its own log, separately for each writer, reader and save policy. And continuum fields enter checkpoints after the exchange and before visualization
   files (`docs/VERSIONS.md`); a grid attached to tissue without its map will be refused.
 - What continuum fields must leave room for (`docs/STRUCTURES.md`), recorded before `/environment` is designed: grids
   attached to tissue that moves, described once with a map to where the tissue is now, and statements of what a field's
