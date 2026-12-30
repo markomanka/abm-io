@@ -68,6 +68,8 @@ Checked against the code on 27 December 2026, at version 0.5.1. Versions to come
   tissue that moves ([STRUCTURES.md](STRUCTURES.md), *What continuum fields must leave room for*); the producer and the creation time as attributes
   of the file's root (`abmio.Provenance` has fields for abm-io's version and the time); one file shared by all
   processes through parallel HDF5.
+- *When a checkpoint cannot be saved:* other folders, the hook that may ask, and the wait for a missing folder at a restart
+  ([SAVE-FAILURES.md](SAVE-FAILURES.md), *What is built*). The messages to the simulator's log exist (`include/abmio/notice.h`).
 - *Compression:* `auto`, and gzip. The writer's choice is LZ4 or none (`CheckpointOptions::lz4`); the rule for
   `auto` exists only in the Rust experiment (`rust/src/policy.rs`).
 - *Exchange:* variable-size data; schemas carried in the messages; the difference from the previous frame kept
@@ -419,8 +421,9 @@ of the things that note asks for, and which this provides.
   (`{"abmio_pointer": 1, "checkpoint": …}`). Every file is flushed to disk before its rename and the
   directory after it. A reader follows the pointer, refuses a manifest that names another checkpoint, and
   refuses a part that is missing or whose size differs. Names are letters, digits, `.`, `_` and `-`, so
-  none read from these files can leave the directory. Nothing is deleted; which checkpoints to keep is
-  the simulator's choice.
+  none read from these files can leave the directory. No checkpoint is deleted; which ones to keep is
+  the simulator's choice. A writer that does not finish deletes its own `….h5.tmp`, and says so through
+  `CheckpointOptions::notify` (`abmio/notice.h`), which a simulator connects to its log.
 - **At large process counts, writers are grouped.** One file per process is the form that must always work,
   not the form to use at any scale: on a parallel file system, tens of thousands of files per checkpoint
   become a metadata bottleneck, and closing them can cost more than the step that produced them. Writers are
