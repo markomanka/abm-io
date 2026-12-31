@@ -331,8 +331,11 @@ Status Write(abmio::CheckpointWriter* writer, const char* path,
 }
 
 Vessel ThroughACheckpoint(Vessel v, bool lz4) {
+  // Named after the test: CTest may run several at once, each a process.
   const std::string path =
-      testing::TempDir() + "solver_state_" + (lz4 ? "lz4" : "plain") + ".h5";
+      testing::TempDir() + "solver_state_" +
+      testing::UnitTest::GetInstance()->current_test_info()->name() +
+      (lz4 ? "_lz4" : "_plain") + ".h5";
   abmio::CheckpointOptions options;
   options.lz4 = lz4;
   std::string why;
