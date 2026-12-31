@@ -18,7 +18,8 @@ As of 30 December 2026, on `main`, for a single process:
 | The channel for messages, `Notice` and `Notify` (`include/abmio/notice.h`), set in `CheckpointOptions` | built |
 | The writer deletes its own unfinished `.tmp`, and says so | built |
 | The save policy: folders in order, the hook, `SaveCheckpoint` | not built |
-| The sequence number, the step and the time in the manifest; the file that tells the distance | not built |
+| The sequence number, the step and the time in the manifest (`include/abmio/manifest.h`) | built |
+| The file that tells every folder which checkpoint is the newest | not built |
 | `FindNewest`, with the wait for a missing folder | not built |
 
 ## What happens today
@@ -83,7 +84,7 @@ Status FindNewest(const SavePolicy& policy, FoundCheckpoint* out,
                   std::vector<std::string>* unreachable, std::string* why);
 ```
 
-`PrepareCheckpoint`, `CommitCheckpoint` and `FindLatest` stay as they are, for simulators that prefer to do
+`PrepareCheckpoint`, `CommitCheckpoint` and `FindLatest` stay, for simulators that prefer to do
 this themselves.
 
 ## How the user is told
@@ -133,6 +134,16 @@ few lines. How its users are asked, and whether they are, is the fork's to desig
 says which is newer: names are free text, clocks differ between machines, and the step goes back when a run is resumed
 from an older checkpoint. So the manifest carries a **sequence number**, one more than the highest this run has seen in any folder.
 That raises the manifest's format to 2, which older readers refuse by name, as they already do.
+
+As built, for one folder: the number is one more than that of the checkpoint `latest` names, and is written in `latest` as well as in
+the manifest, because a simulator may delete the checkpoint before to make room for the next. With several folders the policy will
+take the highest of them.
+
+**Checkpoints without a number are refused** (decided on 30 December 2026). They are those of 0.3 to 0.5.1, and no simulator had used
+them: abm-io's connection to BioDynaMo has not been tried yet. A folder that holds one is refused by name, when a checkpoint is
+looked for and before a new one is written there. The alternative, to count them as older than any numbered one, would have kept a
+rule for files nobody has. A run that began from a save made by other means, such as BioDynaMo's current backup, is another matter: it is
+accepted and labelled ([INTEGRATION.md](INTEGRATION.md), *Provenance*, `LegacyOrigin`).
 
 The number orders checkpoints; it does not say what is lost by using an older one. So the manifest also carries the **step and
 the simulated time**, and after each save every folder that can be reached is told, in a small file, which checkpoint is
@@ -221,6 +232,11 @@ By the owner, on 28 December 2026:
    transport interface of 0.6.0 (#84).
 6. **Messages are connected for each writer, reader and save policy, never once for the whole process** (decided later the same
    day), since one process may hold several simulations.
+
+On 30 December 2026:
+
+7. **Checkpoints without a number are refused, not ordered**, and a run taken over from a save made by other means carries a
+   *legacy* label, for reproducibility.
 
 The rest of this note, such as the names in the sketches, the small file that tells the distance and the 10 minutes, is
 how these are meant to be met, and may change as they are built.

@@ -67,6 +67,23 @@ struct LineageRecord {
   std::string at;           ///< ISO 8601, UTC
 };
 
+/// The label of a run that began from a state saved by other means, before
+/// abm-io, such as a simulator's own earlier backup. It is a lineage row, so
+/// CheckResume hands it on and every later checkpoint carries it: the run can
+/// be reproduced from its checkpoints, and not from its seed. abm-io does not
+/// read such a save; the simulator does, and writes this row into its first
+/// checkpoint. `source` is what had written the save ("biodynamo"), `version`
+/// its version, `step` where the run was taken over; the rest as in
+/// LineageRecord.
+LineageRecord LegacyOrigin(const std::string& source,
+                           const std::string& version, uint64_t step,
+                           const std::string& accepted_by,
+                           const std::string& reason, const std::string& at);
+
+/// Whether a row is one LegacyOrigin made: its component is "legacy:" and the
+/// source.
+bool IsLegacyOrigin(const LineageRecord& row);
+
 /// The next identifier of one space of identifiers: larger than every
 /// identifier issued in it so far, including those of objects since removed.
 /// One row per space: "agents", and two per network (abmio/network.h).
