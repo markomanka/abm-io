@@ -7,6 +7,12 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- **Checkpoints are numbered; the manifest and `latest` are of format 2.** Both carry a sequence number, one more for each
+  checkpoint whatever its step, and the manifest the step and the simulated time too, so that the newest of several folders can
+  be told and how far behind an older one is (`docs/SAVE-FAILURES.md`). **Stores written by 0.3 to 0.5.1 are refused**, by name: no simulator had
+  used them. The part files are unchanged. `CommitCheckpoint` takes the `SimulationRecord`; `PointerJson` is now `ToJson(Pointer)`.
+- **A label for runs that began elsewhere**: `LegacyOrigin` (`abmio/records.h`) makes a lineage row saying that a run was taken over
+  from a save made by other means, by what and when; every later checkpoint carries it.
 - **Messages, and no unfinished files left behind**: the first part of `docs/SAVE-FAILURES.md` to be built. A simulator
   gives a writer or a reader a function that receives its messages (`CheckpointOptions::notify`, `abmio/notice.h`), and connects it to its
   own log; there is none for the whole process. Without one, warnings and errors go to the standard error stream. A

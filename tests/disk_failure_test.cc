@@ -141,7 +141,7 @@ struct Store {
     if (s == Status::kOk) {
       s = writer.Close(why);
     }
-    return s == Status::kOk ? CommitCheckpoint(root, name, 1, why) : s;
+    return s == Status::kOk ? CommitCheckpoint(root, name, 1, sim, why) : s;
   }
 
   // The step of the newest checkpoint, read whole and compared; 0 if the
@@ -379,7 +379,8 @@ TEST(DiskFailure, AFailedFlushIsRefusedAndTheStoreStaysWhole) {
     // Once the disk answers again, committing again is enough if the part
     // had taken its name.
     if (k >= 2) {
-      EXPECT_EQ(CommitCheckpoint(store.root, "step-2", 1, &why), Status::kOk)
+      EXPECT_EQ(CommitCheckpoint(store.root, "step-2", 1, {}, &why),
+                Status::kOk)
           << why;
       EXPECT_EQ(store.Latest(), 2u);
     }

@@ -200,7 +200,7 @@ Status Save(const std::string& root, State& s, bool interrupted,
     }
     st = WritePart(directory, p, s, why);
   }
-  return st == Status::kOk ? CommitCheckpoint(root, name, 2, why) : st;
+  return st == Status::kOk ? CommitCheckpoint(root, name, 2, s.sim, why) : st;
 }
 
 Status Restore(const std::string& root, State* s, std::string* why) {

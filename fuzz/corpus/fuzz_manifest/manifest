@@ -1,4 +1,4 @@
-{"abmio_manifest": 1, "checkpoint": "step-1234", "parts": [
+{"abmio_manifest": 2, "checkpoint": "step-1234", "sequence": 41, "step": 1234, "time": 20.566666666666666, "time_unit": "min", "parts": [
   {"name": "part-00000.h5", "bytes": 4096},
   {"name": "part-00001.h5", "bytes": 0}
 ]}
