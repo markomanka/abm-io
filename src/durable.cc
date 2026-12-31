@@ -143,6 +143,18 @@ Status SizeOf(const std::string& path, uint64_t* bytes, bool* missing,
   return Status::kOk;
 }
 
+Status Remove(const std::string& path, uint64_t* bytes, bool* missing,
+              std::string* why) {
+  const Status s = SizeOf(path, bytes, missing, why);
+  if (s != Status::kOk || *missing) {
+    return s;
+  }
+  if (::unlink(path.c_str()) != 0) {
+    return Fail(why, "cannot delete " + path);
+  }
+  return Status::kOk;
+}
+
 Status MakeDirectories(const std::string& path, std::string* why) {
   std::string partial;
   std::size_t i = 0;

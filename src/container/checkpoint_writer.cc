@@ -10,6 +10,7 @@
 #include "abmio/checkpoint.h"
 #include "container/h5store.h"
 #include "durable.h"
+#include "tell.h"
 
 namespace abmio {
 namespace {
@@ -189,6 +190,33 @@ struct CheckpointWriter::Impl {
   std::set<std::string> paths;
   std::vector<std::unique_ptr<Table>> tables;
   std::map<std::string, AgentId> next_identifiers;  // written at Close
+  bool unfinished = false;  // `temporary` is this writer's and has no use yet
+
+  ~Impl() { Abandon(); }
+
+  // Closes the file and, unless it took its final name, deletes it: it can
+  // never be read, and the disk may have no room to spare. HDF5 closes it
+  // first, since a file still open keeps its room.
+  void Abandon() {
+    tables.clear();
+    file.Reset();
+    if (!unfinished) {
+      return;
+    }
+    unfinished = false;
+    uint64_t bytes = 0;
+    bool missing = false;
+    std::string why;
+    if (durable::Remove(temporary, &bytes, &missing, &why) != Status::kOk) {
+      Tell(options.notify, Notice::kWarning,
+           "An unfinished checkpoint file may still take room: " + why +
+               ". It cannot be read, and may be deleted by hand.");
+    } else if (!missing) {
+      Tell(options.notify, Notice::kInfo,
+           "Deleted the unfinished checkpoint file " + temporary + " (" +
+               std::to_string(bytes) + " bytes).");
+    }
+  }
 };
 
 CheckpointWriter::CheckpointWriter() : impl_(new Impl) {}
@@ -205,8 +233,15 @@ Status CheckpointWriter::Open(const std::string& path,
   impl_->options = options;
   impl_->path = path;
   impl_->temporary = path + ".tmp";
+  // HDF5 can leave an empty file behind and still fail to create it, on a full
+  // disk for one. That file is this writer's only if nothing was there before.
+  uint64_t bytes = 0;
+  bool missing = false;
+  durable::SizeOf(impl_->temporary, &bytes, &missing, nullptr);
   Status s = h5::CreateFile(impl_->temporary, &impl_->file, why);
+  impl_->unfinished = s == Status::kOk || missing;
   if (s != Status::kOk) {
+    impl_->Abandon();
     return s;
   }
   s = h5::WriteAttribute(impl_->file.get(), "format", kCheckpointFormatName,
@@ -535,16 +570,19 @@ Status CheckpointWriter::Close(std::string* why) {
   // The columns close before the file does.
   impl_->tables.clear();
   schema = h5::StringColumn();
-  if (s != Status::kOk) {
-    impl_->file.Reset();
-    return s;
-  }
-  s = h5::CloseFile(&impl_->file, impl_->temporary, why);
-  if (s != Status::kOk) {
-    return s;
+  if (s == Status::kOk) {
+    s = h5::CloseFile(&impl_->file, impl_->temporary, why);
   }
   // The file takes its final name only now, whole.
-  return durable::Replace(impl_->temporary, impl_->path, why);
+  if (s == Status::kOk) {
+    s = durable::Replace(impl_->temporary, impl_->path, why);
+  }
+  if (s == Status::kOk) {
+    impl_->unfinished = false;
+  } else {
+    impl_->Abandon();
+  }
+  return s;
 }
 
 }  // namespace abmio

@@ -13,7 +13,7 @@
 // each by rename after flushing to disk. FindLatest follows the pointer and
 // checks the manifest against the parts, so a reader sees the previous
 // complete checkpoint or the new one, never a mixture, wherever a job was
-// killed. Nothing is deleted: which checkpoints to keep is the caller's.
+// killed. No checkpoint is deleted: which ones to keep is the caller's.
 //
 // The guarantee rests on rename being atomic, which POSIX file systems
 // provide and most object stores do not (docs/STORAGE-BACKENDS.md).

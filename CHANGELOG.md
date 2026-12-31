@@ -7,7 +7,13 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
-- **Decided on 28 December 2026, not built.** When a checkpoint cannot be saved (`docs/SAVE-FAILURES.md`): folders tried in order
+- **Messages, and no unfinished files left behind**: the first part of `docs/SAVE-FAILURES.md` to be built. A simulator
+  gives a writer or a reader a function that receives its messages (`CheckpointOptions::notify`, `abmio/notice.h`), and connects it to its
+  own log; there is none for the whole process. Without one, warnings and errors go to the standard error stream. A
+  `CheckpointWriter` that does not finish, because the disk is full or because it is destroyed before `Close`, now deletes the `.tmp`
+  file it was writing, and only that one, and says so. Files and formats are unchanged. Whether abm-io refuses a second
+  save at the same time, where HDF5 is not thread-safe, is deferred to the decision on write-behind checkpoints.
+- **Decided on 28 December 2026.** When a checkpoint cannot be saved (`docs/SAVE-FAILURES.md`): folders tried in order
   and a hook that may ask; a sequence number in the manifest, and how far behind an older checkpoint is; abm-io deletes only its own
   unfinished file, and says so; at a restart it waits for a missing folder, up to a time limit that
   its warning states, with the option that changes it. For this abm-io gets one channel for messages,
