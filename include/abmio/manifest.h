@@ -9,7 +9,10 @@
 // the parsers accept that shape and nothing else: no unknown or repeated keys,
 // no escapes, names only from IsCheckpointName's alphabet, numbers that fit in
 // 64 bits, at most kMaxManifestBytes of text. Each carries a format version;
-// a file of a newer version is refused with the version named.
+// a file of any other version is refused with the version named. Format 1,
+// written until 0.5.1, numbered nothing, so where a run has several folders
+// nothing could say which checkpoint was the newest; no simulator had used it,
+// and it is not read (docs/SAVE-FAILURES.md).
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -20,8 +23,8 @@
 
 namespace abmio {
 
-constexpr uint32_t kManifestFormat = 1;
-constexpr uint32_t kPointerFormat = 1;
+constexpr uint32_t kManifestFormat = 2;
+constexpr uint32_t kPointerFormat = 2;
 constexpr std::size_t kMaxManifestBytes = std::size_t{16} << 20;
 
 /// Whether `name` may name a checkpoint or a part: 1 to 128 characters from
@@ -40,11 +43,23 @@ struct ManifestPart {
 
 struct Manifest {
   std::string checkpoint;  ///< the checkpoint's name, its directory's name
+  uint64_t sequence = 0;   ///< which of the run's checkpoints, from 1
+  uint64_t step = 0;       ///< where the simulation had got to, as in
+  double time = 0;         ///< records/abmio.Simulation, so that a missing
+  std::string time_unit;   ///< checkpoint's distance can be told
   std::vector<ManifestPart> parts;
   bool operator==(const Manifest& o) const {
-    return checkpoint == o.checkpoint && parts == o.parts;
+    return checkpoint == o.checkpoint && sequence == o.sequence &&
+           step == o.step && time == o.time && time_unit == o.time_unit &&
+           parts == o.parts;
   }
 };
+
+/// Whether a manifest can carry this time and unit: a time that is 0 or an
+/// ordinary finite number, not NaN, infinite or too small to be exact, and a
+/// unit of at most 64 printable ASCII characters other than '"' and '\\'. The
+/// unit may be empty.
+bool IsManifestTime(double time, const std::string& unit);
 
 /// The manifest as JSON; the same manifest always gives the same text.
 std::string ToJson(const Manifest& manifest);
@@ -52,9 +67,18 @@ std::string ToJson(const Manifest& manifest);
 Status ParseManifest(const char* data, std::size_t size, Manifest* out,
                      std::string* why);
 
-/// The pointer's JSON, naming the newest complete checkpoint.
-std::string PointerJson(const std::string& checkpoint);
-Status ParsePointer(const char* data, std::size_t size, std::string* checkpoint,
+/// The pointer names the newest complete checkpoint. It repeats its number, so
+/// that the next one can be numbered even if this one has been deleted.
+struct Pointer {
+  std::string checkpoint;
+  uint64_t sequence = 0;
+  bool operator==(const Pointer& o) const {
+    return checkpoint == o.checkpoint && sequence == o.sequence;
+  }
+};
+
+std::string ToJson(const Pointer& pointer);
+Status ParsePointer(const char* data, std::size_t size, Pointer* out,
                     std::string* why);
 
 }  // namespace abmio

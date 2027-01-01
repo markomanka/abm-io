@@ -7,6 +7,8 @@
 namespace abmio {
 namespace {
 
+const std::string kLegacy = "legacy:";
+
 std::string Describe(const ComponentRecord& c) {
   return c.role.empty() ? c.name : c.name + " (" + c.role + ")";
 }
@@ -113,6 +115,24 @@ bool BlockingDifferences(const std::vector<ComponentRecord>& before,
     }
   }
   return blocked;
+}
+
+LineageRecord LegacyOrigin(const std::string& source,
+                           const std::string& version, uint64_t step,
+                           const std::string& accepted_by,
+                           const std::string& reason, const std::string& at) {
+  LineageRecord row;
+  row.step = step;
+  row.component = kLegacy + source;
+  row.from_version = version;
+  row.accepted_by = accepted_by;
+  row.reason = reason;
+  row.at = at;
+  return row;
+}
+
+bool IsLegacyOrigin(const LineageRecord& row) {
+  return row.component.rfind(kLegacy, 0) == 0;
 }
 
 }  // namespace abmio

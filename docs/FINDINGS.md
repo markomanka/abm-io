@@ -645,7 +645,11 @@ after a failure. The first two fail on the code before the fix.
 - When the last `fsync` fails, the new checkpoint is whole and visible and `CommitCheckpoint` still reports
   an error: it cannot promise that the pointer outlives a power cut. Calling it again is safe.
 - A refused checkpoint leaves its `.tmp` file, which takes room on a disk that has none. Saving under the same name
-  replaces it; otherwise the caller may delete the directory.
+  replaces it; otherwise the caller may delete the directory. *Since 30 December 2026 the writer deletes it* (`docs/SAVE-FAILURES.md`).
+  Checked first, since a file that a process still holds open keeps its room after it is deleted: in 123 saves cut at 41
+  sizes each, of 200, 20,000 and 300,000 objects, with HDF5 1.10.10, HDF5 had closed the file every time, and the same name could be saved again in
+  the same process. The test that guards this also passes with 2.3.1. When not even the first byte fits, HDF5 answers
+  that it cannot create the file and leaves an empty one, which the writer deletes too.
 - **HDF5 1.10.10 crashes when the process ends** if a file could not be closed (a segmentation fault in its own
   clean-up, after everything else has run); 2.3.0 does not. Checkpoints written after the failure, in the same
   process, are good with both. abm-io cannot prevent it from outside HDF5.

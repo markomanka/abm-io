@@ -141,7 +141,7 @@ struct Store {
     if (s == Status::kOk) {
       s = writer.Close(why);
     }
-    return s == Status::kOk ? CommitCheckpoint(root, name, 1, why) : s;
+    return s == Status::kOk ? CommitCheckpoint(root, name, 1, sim, why) : s;
   }
 
   // The step of the newest checkpoint, read whole and compared; 0 if the
@@ -228,6 +228,11 @@ std::string Text(const std::string& path) {
                      std::istreambuf_iterator<char>());
 }
 
+bool Exists(const std::string& path) {
+  struct stat st = {};
+  return ::stat(path.c_str(), &st) == 0;
+}
+
 // 200 cells fit in HDF5's memory until the file closes; 20,000 do not.
 TEST(DiskFailure, APartCutAnywhereIsRefusedAndThePreviousCheckpointStays) {
   for (uint64_t cells : {200u, 20000u}) {
@@ -248,6 +253,8 @@ TEST(DiskFailure, APartCutAnywhereIsRefusedAndThePreviousCheckpointStays) {
       });
       EXPECT_EQ(s, Status::kIo) << bytes << " of " << whole << " bytes";
       ASSERT_EQ(store.Latest(), 1u) << bytes << " of " << whole << " bytes";
+      EXPECT_FALSE(Exists(store.root + "/step-2/" + PartName(0) + ".tmp"))
+          << "takes room, cut at " << bytes << " of " << whole << " bytes";
     }
     // With room again, the same checkpoint is written over what was left.
     ASSERT_EQ(store.Save(2, &why), Status::kOk) << why;
@@ -285,6 +292,45 @@ TEST(DiskFailure, TheNextCheckpointInTheSameProcessIsWritten) {
   }
 }
 
+// What "try again" rests on: the same checkpoint, saved again by the same
+// process once there is room, and HDF5 not keeping the failed file open, which
+// would keep its room too.
+TEST(DiskFailure, TheSameCheckpointIsSavedAgainInTheSameProcess) {
+  for (uint64_t cells : {200u, 20000u}) {
+    Store store{TemporaryRoot(), cells};
+    std::string why;
+    ASSERT_EQ(store.Save(1, &why), Status::kOk) << why;
+    const uint64_t whole = PartBytes(store, 1);
+    const Status s = InChild([&] {
+      rlimit before;
+      ::getrlimit(RLIMIT_FSIZE, &before);
+      std::string ignored;
+      for (uint64_t cut = 0; cut < 10; ++cut) {
+        const int free_before = ::dup(0);
+        ::close(free_before);
+        LimitFiles(whole * cut / 10);
+        if (store.Save(2 + cut, &ignored) != Status::kIo) {
+          return Status::kCorrupt;
+        }
+        ::setrlimit(RLIMIT_FSIZE, &before);
+        // The lowest free descriptor is the same: nothing was left open.
+        const int free_after = ::dup(0);
+        ::close(free_after);
+        if (free_after != free_before) {
+          return Status::kBadIndex;
+        }
+        const Status again = store.Save(2 + cut, &ignored);
+        if (again != Status::kOk) {
+          return again;
+        }
+      }
+      return Status::kOk;
+    });
+    EXPECT_EQ(s, Status::kOk) << ToString(s);
+    EXPECT_EQ(store.Latest(), 11u);
+  }
+}
+
 TEST(DiskFailure, OneFailedWriteIsRefusedWhicheverItIs) {
 #ifndef __linux__
   GTEST_SKIP() << "HDF5's calls cannot be replaced from here";
@@ -306,6 +352,8 @@ TEST(DiskFailure, OneFailedWriteIsRefusedWhicheverItIs) {
     });
     EXPECT_EQ(s, Status::kIo) << "write " << k << " of " << writes;
     ASSERT_EQ(store.Latest(), 1u) << "write " << k << " of " << writes;
+    EXPECT_FALSE(Exists(store.root + "/step-2/" + PartName(0) + ".tmp"))
+        << "write " << k << " of " << writes;
   }
 }
 
@@ -324,10 +372,15 @@ TEST(DiskFailure, AFailedFlushIsRefusedAndTheStoreStaysWhole) {
     EXPECT_EQ(fsync_calls, k);
     EXPECT_NE(why.find("cannot flush"), std::string::npos) << why;
     EXPECT_EQ(store.Latest(), k == 6 ? 2u : 1u) << "flush " << k;
+    // From the second on the part has its name, and is not deleted.
+    const std::string part = store.root + "/step-2/" + PartName(0);
+    EXPECT_FALSE(Exists(part + ".tmp")) << "flush " << k;
+    EXPECT_EQ(Exists(part), k >= 2) << "flush " << k;
     // Once the disk answers again, committing again is enough if the part
     // had taken its name.
     if (k >= 2) {
-      EXPECT_EQ(CommitCheckpoint(store.root, "step-2", 1, &why), Status::kOk)
+      EXPECT_EQ(CommitCheckpoint(store.root, "step-2", 1, {}, &why),
+                Status::kOk)
           << why;
       EXPECT_EQ(store.Latest(), 2u);
     }

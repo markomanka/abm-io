@@ -288,7 +288,7 @@ void Save(const Options& o, State* s) {
     st = writer.Close(&why);
   }
   if (st == Status::kOk) {
-    st = abmio::CommitCheckpoint(kStore, name, 1, &why);
+    st = abmio::CommitCheckpoint(kStore, name, 1, sim, &why);
   }
   if (st != Status::kOk) {
     Die("saving " + name + ": " + why);

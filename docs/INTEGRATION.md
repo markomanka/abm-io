@@ -68,6 +68,8 @@ Checked against the code on 27 December 2026, at version 0.5.1. Versions to come
   tissue that moves ([STRUCTURES.md](STRUCTURES.md), *What continuum fields must leave room for*); the producer and the creation time as attributes
   of the file's root (`abmio.Provenance` has fields for abm-io's version and the time); one file shared by all
   processes through parallel HDF5.
+- *When a checkpoint cannot be saved:* other folders, the hook that may ask, and the wait for a missing folder at a restart
+  ([SAVE-FAILURES.md](SAVE-FAILURES.md), *What is built*). The messages to the simulator's log exist (`include/abmio/notice.h`).
 - *Compression:* `auto`, and gzip. The writer's choice is LZ4 or none (`CheckpointOptions::lz4`); the rule for
   `auto` exists only in the Rust experiment (`rust/src/policy.rs`).
 - *Exchange:* variable-size data; schemas carried in the messages; the difference from the previous frame kept
@@ -355,6 +357,10 @@ three conditions that make the cost visible rather than hidden:
   the component, the versions before and after, who accepted it and why. Every checkpoint written
   afterwards carries those rows, so a result states its own discontinuities instead of appearing to be
   something it is not.
+- **A run taken over from a save made by other means is labelled *legacy*.** A simulator may read its own earlier kind of
+  backup and go on with abm-io. abm-io does not read such saves; the simulator writes the row that `LegacyOrigin`
+  (`abmio/records.h`) makes into its first checkpoint's `/lineage`, with the component `legacy:biodynamo`, for instance, the version that had
+  written the save, the step, and who took it over and why. Every later checkpoint carries it, as it does every lineage row.
 - **Nothing is silent.** A run with lineage rows is reproducible from its checkpoints and its lineage
   together, and is not reproducible from the original seed alone. Both facts are in the file.
 
@@ -415,12 +421,17 @@ of the things that note asks for, and which this provides.
   [STORAGE-BACKENDS.md](STORAGE-BACKENDS.md) records what would achieve it elsewhere.
   On a file system the names are fixed: `<root>/<checkpoint>/part-00000.h5` and so on, one per writer,
   each written as `….h5.tmp`; `<root>/<checkpoint>/manifest.json`, listing each part's name and size
-  (`{"abmio_manifest": 1, "checkpoint": …, "parts": [{"name": …, "bytes": …}]}`); and `<root>/latest`
-  (`{"abmio_pointer": 1, "checkpoint": …}`). Every file is flushed to disk before its rename and the
-  directory after it. A reader follows the pointer, refuses a manifest that names another checkpoint, and
+  (`{"abmio_manifest": 2, "checkpoint": …, "sequence": 41, "step": 4100, "time": 68.5, "time_unit": "min",
+  "parts": [{"name": …, "bytes": …}]}`); and `<root>/latest` (`{"abmio_pointer": 2, "checkpoint": …, "sequence": 41}`).
+  `sequence` numbers the checkpoints from 1, each one more than the one before, also when a resumed run goes back in steps.
+  It is in `latest` too, so that the count goes on if the checkpoint before was deleted. Step and time are those of
+  `abmio.Simulation`; the time is finite, and its unit at most 64 printable ASCII characters. Format 1, of 0.3 to 0.5.1,
+  had no number and is refused. Every file is flushed to disk before its rename and the
+  directory after it. A reader follows the pointer, refuses a manifest with another name or number, and
   refuses a part that is missing or whose size differs. Names are letters, digits, `.`, `_` and `-`, so
-  none read from these files can leave the directory. Nothing is deleted; which checkpoints to keep is
-  the simulator's choice.
+  none read from these files can leave the directory. No checkpoint is deleted; which ones to keep is
+  the simulator's choice. A writer that does not finish deletes its own `….h5.tmp`, and says so through
+  `CheckpointOptions::notify` (`abmio/notice.h`), which a simulator connects to its log.
 - **At large process counts, writers are grouped.** One file per process is the form that must always work,
   not the form to use at any scale: on a parallel file system, tens of thousands of files per checkpoint
   become a metadata bottleneck, and closing them can cost more than the step that produced them. Writers are
@@ -476,7 +487,7 @@ library.
 ## Versioning
 
 The library follows semantic versioning. File formats carry their own version, independent of the library's,
-and readers keep supporting older format versions.
+and from 1.0.0 readers keep supporting older format versions; before it they may refuse one, by name.
 
 ## Decisions
 

@@ -1,7 +1,7 @@
 # When a checkpoint cannot be saved
 
-A design for 0.6.0. Proposed on 26 December 2026, **decided on 28 December 2026** (*Decided*, at the end), and not
-built. It starts from a question of the owner's: when the disk is full, is the user told and offered another place, or
+A design for 0.6.0. Proposed on 26 December 2026, **decided on 28 December 2026** (*Decided*, at the end), and built in
+part (*What is built*, next). It starts from a question of the owner's: when the disk is full, is the user told and offered another place, or
 is everything lost?
 
 Related: [INTEGRATION.md](INTEGRATION.md), *Checkpoint files*, is the contract; [RATIONALE.md](RATIONALE.md)
@@ -9,9 +9,23 @@ entry 10 is the rule that a checkpoint is visible only when complete; [FINDINGS.
 that fills up*, has the measurements; [STORAGE-BACKENDS.md](STORAGE-BACKENDS.md) is about other kinds of
 storage, this note about another folder.
 
+## What is built
+
+As of 30 December 2026, on `main`, for a single process:
+
+| Part | State |
+| --- | --- |
+| The channel for messages, `Notice` and `Notify` (`include/abmio/notice.h`), set in `CheckpointOptions` | built |
+| The writer deletes its own unfinished `.tmp`, and says so | built |
+| The save policy: folders in order, the hook, `SaveCheckpoint` | not built |
+| The sequence number, the step and the time in the manifest (`include/abmio/manifest.h`) | built |
+| The file that tells every folder which checkpoint is the newest | not built |
+| `FindNewest`, with the wait for a missing folder | not built |
+
 ## What happens today
 
-- The call that failed returns `kIo` and a sentence saying what could not be written. abm-io prints nothing.
+- The call that failed returns `kIo` and a sentence saying what could not be written.
+- The unfinished file is deleted, and a message says so if the simulator has connected one.
 - The previous checkpoint stays in force and whole.
 - The simulation's state is untouched, since writing only reads it. The simulator may save again at once.
   Tried on 26 December 2026 on a disk that was full: saving in another folder worked, and so did saving in
@@ -70,13 +84,13 @@ Status FindNewest(const SavePolicy& policy, FoundCheckpoint* out,
                   std::vector<std::string>* unreachable, std::string* why);
 ```
 
-`PrepareCheckpoint`, `CommitCheckpoint` and `FindLatest` stay as they are, for simulators that prefer to do
+`PrepareCheckpoint`, `CommitCheckpoint` and `FindLatest` stay, for simulators that prefer to do
 this themselves.
 
 ## How the user is told
 
-Until now nothing was designed for this: abm-io returns an answer and a sentence, prints nothing, and has no way to say
-something while it works. Trying another folder, deleting a file and waiting are things a user must hear about, so abm-io gets
+Until this note nothing was designed for this: abm-io returned an answer and a sentence, printed nothing, and had no way to say
+something while it worked. Trying another folder, deleting a file and waiting are things a user must hear about, so abm-io gets
 **one channel for messages**, which the simulator connects to its own log:
 
 ```cpp
@@ -96,6 +110,7 @@ the others were given.
 | What happened | Level |
 | --- | --- |
 | An unfinished file was deleted: its path and size | information |
+| An unfinished file could not be deleted: why, and that it may be deleted by hand | warning |
 | A folder failed and the next one is tried; the checkpoint is not where it was expected | warning |
 | A folder is missing at restart, and abm-io is waiting for it: how long at most, and which option changes that | warning, repeated |
 | The save failed in every folder | error, besides the answer returned |
@@ -103,6 +118,7 @@ the others were given.
 - **Messages inform, the hook asks.** A message expects no answer, so a simulator may connect the messages and leave the hook empty.
 - **Without a connection, warnings and errors go to the standard error stream**, so that none is lost in silence.
   Information is dropped.
+- **A function that throws does not stop the run**: the exception is dropped, and a warning or an error goes to the standard error stream.
 - With many processes, one of them speaks. With checkpoints written behind the simulation, a message may come from the writing
   thread, and the simulator's function must allow it. So must a function shared by simulations that save from different threads.
 - The log cannot be a file of abm-io's: the disk it would be written to may be the one that is full.
@@ -118,6 +134,16 @@ few lines. How its users are asked, and whether they are, is the fork's to desig
 says which is newer: names are free text, clocks differ between machines, and the step goes back when a run is resumed
 from an older checkpoint. So the manifest carries a **sequence number**, one more than the highest this run has seen in any folder.
 That raises the manifest's format to 2, which older readers refuse by name, as they already do.
+
+As built, for one folder: the number is one more than that of the checkpoint `latest` names, and is written in `latest` as well as in
+the manifest, because a simulator may delete the checkpoint before to make room for the next. With several folders the policy will
+take the highest of them.
+
+**Checkpoints without a number are refused** (decided on 30 December 2026). They are those of 0.3 to 0.5.1, and no simulator had used
+them: abm-io's connection to BioDynaMo has not been tried yet. A folder that holds one is refused by name, when a checkpoint is
+looked for and before a new one is written there. The alternative, to count them as older than any numbered one, would have kept a
+rule for files nobody has. A run that began from a save made by other means, such as BioDynaMo's current backup, is another matter: it is
+accepted and labelled ([INTEGRATION.md](INTEGRATION.md), *Provenance*, `LegacyOrigin`).
 
 The number orders checkpoints; it does not say what is lost by using an older one. So the manifest also carries the **step and
 the simulated time**, and after each save every folder that can be reached is told, in a small file, which checkpoint is
@@ -143,8 +169,12 @@ repeat the time left:
   tells them something they can change. BioDynaMo will set its own limit and pass its own option's name (agreed on 28 December 2026).
 - A folder that was never used is not an error if it can be reached and is empty.
 
-**Room taken by the attempt that failed.** Its `.tmp` file stays, on a disk that has none to spare. The writer deletes the
-`.tmp` file it was writing itself, and nothing else, and says so in a message with the file's path and size. A complete checkpoint is never
+**Room taken by the attempt that failed.** Its `.tmp` file would stay, on a disk that has none to spare. The writer deletes the
+`.tmp` file it was writing itself, and nothing else, and says so in a message with the file's path and size. It does so when `Close`
+fails, when the writer is opened again, and at the latest when it is destroyed: after a call that failed, but also when the
+simulator gave up for a reason of its own, since a file that was never closed cannot be read. It does nothing for a process that is
+killed. The manifest and the pointer have small `.tmp` files too, which `CommitCheckpoint` leaves when it fails: it has no channel to
+say that it deleted them, so they wait for the save policy. A complete checkpoint is never
 deleted to make room: which ones to keep remains the caller's choice.
 
 **Runs of many processes.** One process may fail while the others succeed, and the parts of a checkpoint
@@ -166,10 +196,10 @@ Intel and Apple silicon; conda-forge's 2.3.1 with MPI (MPICH on Linux and Apple 
 24.04's 1.10.10 without MPI. **Not thread-safe: Ubuntu 24.04's 1.10.10 with Open MPI.** Not looked at: Ubuntu 26.04's, Ubuntu's with
 MPICH, and Homebrew's.
 
-*Open:* abm-io could ask HDF5 while running (`H5is_library_threadsafe`) and refuse a second save while one is going on, if the
-build is not thread-safe. It would need a count shared by the whole process, and would not see the simulator's own calls to HDF5.
-Checkpoints written behind the simulation raise the same question ([FINDINGS.md](FINDINGS.md), *Checkpoints written behind the
-simulation*), so it is best settled with them.
+*Deferred, 28 December 2026:* whether abm-io refuses a second save while one is going on, if HDF5 is not thread-safe, is decided
+together with checkpoints written behind the simulation ([FINDINGS.md](FINDINGS.md), *Checkpoints written behind the
+simulation*), which raise the same question. abm-io could ask HDF5 while running (`H5is_library_threadsafe`); it would need a count
+shared by the whole process, and would not see the simulator's own calls to HDF5. Until then keeping the saves apart is the simulator's part.
 
 ## What it cannot do
 
@@ -202,6 +232,11 @@ By the owner, on 28 December 2026:
    transport interface of 0.6.0 (#84).
 6. **Messages are connected for each writer, reader and save policy, never once for the whole process** (decided later the same
    day), since one process may hold several simulations.
+
+On 30 December 2026:
+
+7. **Checkpoints without a number are refused, not ordered**, and a run taken over from a save made by other means carries a
+   *legacy* label, for reproducibility.
 
 The rest of this note, such as the names in the sketches, the small file that tells the distance and the 10 minutes, is
 how these are meant to be met, and may change as they are built.

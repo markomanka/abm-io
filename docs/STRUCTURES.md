@@ -254,8 +254,8 @@ the proposals are abm-io's, and none is decided.
 **The problem.** A wall that moves through a grid fixed in space leaves its substances behind, and that acts as a pump nobody
 asked for. The BioDynaMo fork tried it on a simple slab moved back and forth: on a grid fixed in space no method kept
 the profile, not even those that keep amounts exactly. So the model's substances live on a **grid attached to the tissue**. It is the wall at
-its average pressure, as it was when the grid was last made; it moves with the tissue, and is made again fewer than ten times in
-a run, when growth has distorted it. `/environment` as specified, values with an origin, a spacing and a unit, would then
+its average pressure, as it was when the grid was last made; it moves with the tissue, and is made again when growth has
+distorted it: fewer than ten times in a run, for growth spread through the intima (estimate). `/environment` as specified, values with an origin, a spacing and a unit, would then
 describe where the tissue was, not where it is.
 
 **Proposed: a grid is described once, and each field names its grid.** Several substances share one grid, and all that is said of
@@ -283,6 +283,16 @@ new grid, or between two, equals one never stopped, to the bit. Without the map 
 **A grid attached to tissue without its map is refused**, when it is written and when it is read: the model asked for this on 28 December
 2026, after that result. Until `/environment` exists the check is the simulator's. A table that is missing is refused when it is asked for;
 what nothing prevents is a simulator that does not ask, and takes the positions from the origin and the spacing.
+
+**Nothing in abm-io depends on how many times the grid is made again.** The model computed 7 or 8 times for growth spread through
+the intima, and 9 to 17 if cells divide only in a layer under the surface 50 to 20 µm deep, which it has not decided (reported on
+1 January 2027). A checkpoint holds the present grid and its map, not the ones before, so the count changes neither its layout
+nor its size.
+
+**Open: the step near closure.** The model also reports that, with the lumen almost closed and growth at its fastest, 3 % of the lumen is
+reached every 40 minutes, less than its step of one hour. A shorter step would do, as long as it stays well above the ten minutes
+above; if its length changes during a run, it is part of the state, and a checkpoint must hold it. Solving flow more than once
+within a step would change the order of the step, on which the paragraph above rests. The choice is the model's.
 
 Regular grids come first, since the model needs no other. A new grid may have another shape; each checkpoint carries its own.
 

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "abmio/manifest.h"
 
+#include <cmath>
+#include <locale>
 #include <set>
+#include <sstream>
 
 namespace abmio {
 namespace {
@@ -19,7 +22,7 @@ bool NameCharacter(char c) {
 }
 
 // A parser for exactly the JSON these files use: objects, arrays, strings
-// without escapes and unsigned integers.
+// without escapes, unsigned integers and real numbers.
 class Parser {
  public:
   Parser(const char* data, std::size_t size) : p_(data), end_(data + size) {}
@@ -82,6 +85,44 @@ class Parser {
     *out = v;
     return true;
   }
+  // A number as JSON writes it, whatever the language the program runs in.
+  bool Real(double* out) {
+    Space();
+    std::string text;
+    auto digits = [&] {
+      const std::size_t before = text.size();
+      while (p_ < end_ && *p_ >= '0' && *p_ <= '9' && text.size() < 64) {
+        text.push_back(*p_++);
+      }
+      return text.size() > before;
+    };
+    auto one_of = [&](const char* set) {
+      for (; *set != '\0'; ++set) {
+        if (p_ < end_ && *p_ == *set) {
+          text.push_back(*p_++);
+          return true;
+        }
+      }
+      return false;
+    };
+    one_of("-");
+    const std::size_t first = text.size();
+    if (!digits() || (text[first] == '0' && text.size() > first + 1)) {
+      return false;
+    }
+    if (one_of(".") && !digits()) {
+      return false;
+    }
+    if (one_of("eE")) {
+      one_of("+-");
+      if (!digits()) {
+        return false;
+      }
+    }
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    return static_cast<bool>(in >> *out);
+  }
 
  private:
   void Space() {
@@ -115,20 +156,32 @@ bool Object(Parser& in, Key&& key) {
   return in.Take('}');
 }
 
+// Reads a format version; any but `supported` is refused, by name.
 bool Version(Parser& in, uint32_t supported, const char* what, std::string* why,
-             bool* newer) {
+             bool* other) {
   uint64_t v = 0;
   if (!in.Unsigned(&v) || v == 0) {
     return false;
   }
-  if (v > supported) {
-    *newer = true;
+  if (v != supported) {
+    *other = true;
     Fail(why, std::string("the ") + what + " is of format " +
-                  std::to_string(v) + ", newer than the " +
-                  std::to_string(supported) + " this abm-io reads");
+                  std::to_string(v) +
+                  (v < supported ? ", which has no sequence number; this "
+                                   "abm-io reads format "
+                                 : "; this abm-io reads format ") +
+                  std::to_string(supported));
     return false;
   }
   return true;
+}
+
+std::string Text(double value) {
+  std::ostringstream out;
+  out.imbue(std::locale::classic());
+  out.precision(17);  // enough to give the same double back
+  out << value;
+  return out.str();
 }
 
 }  // namespace
@@ -148,10 +201,25 @@ bool IsCheckpointName(const std::string& name) {
   return true;
 }
 
+bool IsManifestTime(double time, const std::string& unit) {
+  if ((time != 0 && !std::isnormal(time)) || unit.size() > 64) {
+    return false;
+  }
+  for (char c : unit) {
+    if (c < 0x20 || c > 0x7e || c == '"' || c == '\\') {
+      return false;
+    }
+  }
+  return true;
+}
+
 std::string ToJson(const Manifest& manifest) {
   std::string s = "{\"abmio_manifest\": " + std::to_string(kManifestFormat) +
                   ", \"checkpoint\": \"" + manifest.checkpoint +
-                  "\", \"parts\": [";
+                  "\", \"sequence\": " + std::to_string(manifest.sequence) +
+                  ", \"step\": " + std::to_string(manifest.step) +
+                  ", \"time\": " + Text(manifest.time) + ", \"time_unit\": \"" +
+                  manifest.time_unit + "\", \"parts\": [";
   for (std::size_t i = 0; i < manifest.parts.size(); ++i) {
     s += i == 0 ? "\n  " : ",\n  ";
     s += "{\"name\": \"" + manifest.parts[i].name +
@@ -169,15 +237,31 @@ Status ParseManifest(const char* data, std::size_t size, Manifest* out,
   }
   Manifest m;
   Parser in(data, size);
-  bool version = false, newer = false, has_parts = false;
+  bool version = false, other = false, has_parts = false;
+  bool has_step = false, has_time = false, has_unit = false;
   std::set<std::string> names;
   const bool ok = Object(in, [&](const std::string& key) {
     if (key == "abmio_manifest") {
-      version = Version(in, kManifestFormat, "manifest", why, &newer);
+      version = Version(in, kManifestFormat, "manifest", why, &other);
       return version;
     }
     if (key == "checkpoint") {
       return in.String(&m.checkpoint) && IsCheckpointName(m.checkpoint);
+    }
+    if (key == "sequence") {
+      return in.Unsigned(&m.sequence);
+    }
+    if (key == "step") {
+      has_step = true;
+      return in.Unsigned(&m.step);
+    }
+    if (key == "time") {
+      has_time = true;
+      return in.Real(&m.time);
+    }
+    if (key == "time_unit") {
+      has_unit = true;
+      return in.String(&m.time_unit);
     }
     if (key == "parts") {
       has_parts = true;
@@ -211,46 +295,54 @@ Status ParseManifest(const char* data, std::size_t size, Manifest* out,
     }
     return false;
   });
-  if (newer) {
+  if (other) {
     return Status::kBadHeader;
   }
-  if (!ok || !in.AtEnd() || !version || m.checkpoint.empty() || !has_parts) {
+  if (!ok || !in.AtEnd() || !version || m.checkpoint.empty() ||
+      m.sequence == 0 || !has_step || !has_time || !has_unit || !has_parts ||
+      !IsManifestTime(m.time, m.time_unit)) {
     return Fail(why, bad);
   }
   *out = std::move(m);
   return Status::kOk;
 }
 
-std::string PointerJson(const std::string& checkpoint) {
+std::string ToJson(const Pointer& pointer) {
   return "{\"abmio_pointer\": " + std::to_string(kPointerFormat) +
-         ", \"checkpoint\": \"" + checkpoint + "\"}\n";
+         ", \"checkpoint\": \"" + pointer.checkpoint +
+         "\", \"sequence\": " + std::to_string(pointer.sequence) + "}\n";
 }
 
-Status ParsePointer(const char* data, std::size_t size, std::string* checkpoint,
+Status ParsePointer(const char* data, std::size_t size, Pointer* out,
                     std::string* why) {
   if (size > kMaxManifestBytes) {
     return Fail(why, "the pointer is larger than abm-io accepts");
   }
   Parser in(data, size);
-  bool version = false, newer = false;
-  std::string name;
+  bool version = false, other = false;
+  Pointer pointer;
   const bool ok = Object(in, [&](const std::string& key) {
     if (key == "abmio_pointer") {
-      version = Version(in, kPointerFormat, "pointer", why, &newer);
+      version = Version(in, kPointerFormat, "pointer", why, &other);
       return version;
     }
     if (key == "checkpoint") {
-      return in.String(&name) && IsCheckpointName(name);
+      return in.String(&pointer.checkpoint) &&
+             IsCheckpointName(pointer.checkpoint);
+    }
+    if (key == "sequence") {
+      return in.Unsigned(&pointer.sequence);
     }
     return false;
   });
-  if (newer) {
+  if (other) {
     return Status::kBadHeader;
   }
-  if (!ok || !in.AtEnd() || !version || name.empty()) {
+  if (!ok || !in.AtEnd() || !version || pointer.checkpoint.empty() ||
+      pointer.sequence == 0) {
     return Fail(why, "the pointer is malformed");
   }
-  *checkpoint = name;
+  *out = std::move(pointer);
   return Status::kOk;
 }
 

@@ -26,7 +26,9 @@
 // checkpoints restore exactly (docs/RATIONALE.md, entry 14).
 //
 // The file is written as <path>.tmp and renamed to <path> in Close, after
-// being flushed to disk, so it never appears half-written; a store of
+// being flushed to disk, so it never appears half-written. A writer that does
+// not get that far deletes its own <path>.tmp, and nothing else, so that it
+// takes no room on a disk that may be full (docs/SAVE-FAILURES.md). A store of
 // checkpoints with a manifest and a pointer is in abmio/store.h.
 #pragma once
 #include <algorithm>
@@ -41,6 +43,7 @@
 #include <vector>
 
 #include "abmio/network.h"
+#include "abmio/notice.h"
 #include "abmio/records.h"
 #include "abmio/schema.h"
 #include "abmio/status.h"
@@ -52,6 +55,9 @@ struct CheckpointOptions {
   uint64_t chunk_rows =
       65536;        ///< objects per block, in memory and in the file
   bool lz4 = true;  ///< compress numeric columns with LZ4
+  /// Where this writer's or reader's messages go (abmio/notice.h). A writer
+  /// tells of the unfinished file it deleted; a reader has none to give yet.
+  Notify notify = nullptr;
 };
 
 namespace detail {
@@ -611,6 +617,9 @@ void DescribeChain(std::vector<TypeDescription>* out) {
 class CheckpointWriter {
  public:
   CheckpointWriter();
+  /// Deletes <path>.tmp if Close has not succeeded, as Close itself does when
+  /// it fails and Open does when it is called again, and says so through
+  /// CheckpointOptions::notify.
   ~CheckpointWriter();
   CheckpointWriter(const CheckpointWriter&) = delete;
   CheckpointWriter& operator=(const CheckpointWriter&) = delete;

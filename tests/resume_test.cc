@@ -137,6 +137,45 @@ TEST(StrictResume, AcceptedChangesBecomeLineageRows) {
   EXPECT_EQ(added.at, "2026-11-21T12:00:00Z");
 }
 
+// A run taken over from a save made before abm-io keeps saying so.
+TEST(StrictResume, ALegacyOriginIsCarriedThroughEveryRestart) {
+  const std::string path = Path("legacy");
+  std::vector<LineageRecord> lineage = {
+      LegacyOrigin("biodynamo", "1.05", 500, "Marco",
+                   "taken over from its own backup", "2026-12-30T19:00:00Z")};
+  std::vector<ComponentRecord> components = Recorded();
+  for (int restart = 0; restart < 3; ++restart) {
+    std::string why;
+    CheckpointWriter writer;
+    SimulationRecord sim;
+    sim.step = 500;
+    ASSERT_EQ(writer.Open(path, {}, &why), Status::kOk) << why;
+    ASSERT_EQ(writer.WriteRecord(kSimulationRecord, sim, &why), Status::kOk);
+    ASSERT_EQ(writer.WriteTable<ComponentRecord>(
+                  kComponentsTable, components.size(),
+                  [&](uint64_t i) -> ComponentRecord& { return components[i]; },
+                  &why),
+              Status::kOk)
+        << why;
+    ASSERT_EQ(
+        writer.WriteTable<LineageRecord>(
+            kLineageTable, lineage.size(),
+            [&](uint64_t i) -> LineageRecord& { return lineage[i]; }, &why),
+        Status::kOk)
+        << why;
+    ASSERT_EQ(writer.Close(&why), Status::kOk) << why;
+    lineage.clear();
+    ASSERT_EQ(Check(path, components, {}, &lineage, &why), Status::kOk) << why;
+  }
+  ASSERT_EQ(lineage.size(), 1u);
+  EXPECT_TRUE(IsLegacyOrigin(lineage[0]));
+  EXPECT_EQ(lineage[0].component, "legacy:biodynamo");
+  EXPECT_EQ(lineage[0].from_version, "1.05");
+  LineageRecord changed;
+  changed.component = "biodynamo";
+  EXPECT_FALSE(IsLegacyOrigin(changed)) << "an accepted change is not one";
+}
+
 TEST(StrictResume, AcceptanceSaysWhoAndWhy) {
   const std::string path = Path("anonymous");
   WriteCheckpoint(path);
