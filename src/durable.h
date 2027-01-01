@@ -34,6 +34,11 @@ Status ReadFile(const std::string& path, std::size_t limit, std::string* out,
 Status SizeOf(const std::string& path, uint64_t* bytes, bool* missing,
               std::string* why);
 
+/// Deletes a regular file and gives the size it had; anything else at `path`
+/// is refused and stays. `missing` as above.
+Status Remove(const std::string& path, uint64_t* bytes, bool* missing,
+              std::string* why);
+
 /// Creates a directory and any on the way, as `mkdir -p` does.
 Status MakeDirectories(const std::string& path, std::string* why);
 

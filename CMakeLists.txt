@@ -72,7 +72,7 @@ endif()
 # --- library
 include(GNUInstallDirs)
 add_library(abmio src/exchange.cc src/codec.cc src/generated.cc src/network.cc src/records.cc src/schema.cc
-                  src/status.cc src/manifest.cc src/durable.cc src/store.cc)
+                  src/status.cc src/manifest.cc src/durable.cc src/store.cc src/tell.cc)
 add_library(abmio::abmio ALIAS abmio)
 target_include_directories(abmio PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                                         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
@@ -153,7 +153,7 @@ if(ABMIO_BUILD_TESTS)
                                     tests/checkpoint_acceptance_test.cc tests/checkpoint_behaviours_test.cc
                                     tests/checkpoint_enum_test.cc tests/checkpoint_map_test.cc
                                     tests/checkpoint_declared_test.cc tests/checkpoint_solver_state_test.cc
-                                    tests/checkpoint_tissue_grid_test.cc)
+                                    tests/checkpoint_tissue_grid_test.cc tests/notice_test.cc)
     target_include_directories(abmio_hdf5_tests PRIVATE src)
     target_link_libraries(abmio_hdf5_tests PRIVATE abmio abmio_h5binding GTest::gtest_main abmio_flags)
     gtest_discover_tests(abmio_hdf5_tests DISCOVERY_TIMEOUT 120 PROPERTIES LABELS container)

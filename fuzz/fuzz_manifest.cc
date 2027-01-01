@@ -21,13 +21,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       std::abort();
     }
   }
-  std::string name;
-  if (abmio::ParsePointer(text, size, &name, nullptr) == abmio::Status::kOk) {
-    const std::string again = abmio::PointerJson(name);
-    std::string back;
+  abmio::Pointer pointer;
+  if (abmio::ParsePointer(text, size, &pointer, nullptr) ==
+      abmio::Status::kOk) {
+    const std::string again = abmio::ToJson(pointer);
+    abmio::Pointer back;
     if (abmio::ParsePointer(again.data(), again.size(), &back, nullptr) !=
             abmio::Status::kOk ||
-        back != name) {
+        !(back == pointer)) {
       std::abort();
     }
   }

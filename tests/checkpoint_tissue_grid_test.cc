@@ -267,7 +267,10 @@ void Read(abmio::CheckpointReader* reader, const char* path,
 }
 
 Tissue ThroughACheckpoint(Tissue t) {
-  const std::string path = testing::TempDir() + "tissue_grid.h5";
+  // Named after the test: CTest may run several at once, each a process.
+  const std::string path =
+      testing::TempDir() + "tissue_grid_" +
+      testing::UnitTest::GetInstance()->current_test_info()->name() + ".h5";
   std::string why;
   abmio::CheckpointWriter writer;
   EXPECT_EQ(writer.Open(path, {}, &why), Status::kOk) << why;

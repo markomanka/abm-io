@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -57,6 +58,32 @@ Status WritePart(const std::string& directory, uint32_t part, uint64_t step,
   return s;
 }
 
+SimulationRecord At(uint64_t step) {
+  SimulationRecord at;
+  at.step = step;
+  at.time = 0.1 * static_cast<double>(step);
+  at.time_unit = "min";
+  return at;
+}
+
+void Save(const std::string& root, uint64_t step) {
+  const std::string name = "step-" + std::to_string(step);
+  std::string directory, why;
+  ASSERT_EQ(PrepareCheckpoint(root, name, &directory, &why), Status::kOk)
+      << why;
+  ASSERT_EQ(WritePart(directory, 0, step, &why), Status::kOk) << why;
+  ASSERT_EQ(CommitCheckpoint(root, name, 1, At(step), &why), Status::kOk)
+      << why;
+}
+
+Manifest Newest(const std::string& root) {
+  FoundCheckpoint found;
+  std::string why;
+  EXPECT_EQ(FindLatest(root, &found, &why), Status::kOk) << why;
+  EXPECT_TRUE(found.found);
+  return found.manifest;
+}
+
 TEST(CheckpointStore, PartNames) {
   EXPECT_EQ(PartName(0), "part-00000.h5");
   EXPECT_EQ(PartName(123456), "part-123456.h5");
@@ -95,7 +122,8 @@ TEST(CheckpointStore, ACommittedCheckpointIsFoundWithItsParts) {
     for (uint32_t part = 0; part < 3; ++part) {
       ASSERT_EQ(WritePart(directory, part, step, &why), Status::kOk) << why;
     }
-    ASSERT_EQ(CommitCheckpoint(root, name, 3, &why), Status::kOk) << why;
+    ASSERT_EQ(CommitCheckpoint(root, name, 3, At(step), &why), Status::kOk)
+        << why;
     ASSERT_EQ(FindLatest(root, &found, &why), Status::kOk) << why;
     ASSERT_TRUE(found.found);
     EXPECT_EQ(found.manifest.checkpoint, name);
@@ -121,12 +149,13 @@ TEST(CheckpointStore, AnUnfinishedCheckpointLeavesThePreviousOneVisible) {
   std::string directory, why;
   ASSERT_EQ(PrepareCheckpoint(root, "step-1", &directory, &why), Status::kOk);
   ASSERT_EQ(WritePart(directory, 0, 1, &why), Status::kOk) << why;
-  ASSERT_EQ(CommitCheckpoint(root, "step-1", 1, &why), Status::kOk) << why;
+  ASSERT_EQ(CommitCheckpoint(root, "step-1", 1, At(1), &why), Status::kOk)
+      << why;
 
   // The next checkpoint stops after one of its two parts.
   ASSERT_EQ(PrepareCheckpoint(root, "step-2", &directory, &why), Status::kOk);
   ASSERT_EQ(WritePart(directory, 0, 2, &why), Status::kOk) << why;
-  EXPECT_EQ(CommitCheckpoint(root, "step-2", 2, &why), Status::kIo);
+  EXPECT_EQ(CommitCheckpoint(root, "step-2", 2, At(2), &why), Status::kIo);
   EXPECT_NE(why.find("part-00001.h5"), std::string::npos) << why;
 
   FoundCheckpoint found;
@@ -140,7 +169,8 @@ TEST(CheckpointStore, ADamagedStoreIsRefusedWithWhatIsWrong) {
   std::string directory, why;
   ASSERT_EQ(PrepareCheckpoint(root, "step-1", &directory, &why), Status::kOk);
   ASSERT_EQ(WritePart(directory, 0, 1, &why), Status::kOk) << why;
-  ASSERT_EQ(CommitCheckpoint(root, "step-1", 1, &why), Status::kOk) << why;
+  ASSERT_EQ(CommitCheckpoint(root, "step-1", 1, At(1), &why), Status::kOk)
+      << why;
   const std::string part = directory + "/" + PartName(0);
   FoundCheckpoint found;
 
@@ -159,22 +189,95 @@ TEST(CheckpointStore, ADamagedStoreIsRefusedWithWhatIsWrong) {
   EXPECT_NE(why.find("missing"), std::string::npos) << why;
 
   // A pointer to a checkpoint with no manifest.
-  WriteText(root + "/latest", PointerJson("step-9"));
+  WriteText(root + "/latest", ToJson(Pointer{"step-9", 1}));
   EXPECT_EQ(FindLatest(root, &found, &why), Status::kCorrupt);
   EXPECT_NE(why.find("no manifest"), std::string::npos) << why;
 
   // A pointer that tries to leave the directory.
-  WriteText(root + "/latest",
-            "{\"abmio_pointer\": 1, \"checkpoint\": \"../etc\"}");
+  WriteText(
+      root + "/latest",
+      "{\"abmio_pointer\": 2, \"checkpoint\": \"../etc\", \"sequence\": 1}");
   EXPECT_EQ(FindLatest(root, &found, &why), Status::kCorrupt);
 
   // A manifest that names another checkpoint.
-  WriteText(root + "/latest", PointerJson("step-1"));
+  WriteText(root + "/latest", ToJson(Pointer{"step-1", 1}));
   Manifest other;
   other.checkpoint = "step-2";
+  other.sequence = 1;
   WriteText(directory + "/manifest.json", ToJson(other));
   EXPECT_EQ(FindLatest(root, &found, &why), Status::kCorrupt);
   EXPECT_NE(why.find("names step-2"), std::string::npos) << why;
+
+  // A manifest with another number than the pointer's.
+  other.checkpoint = "step-1";
+  other.sequence = 7;
+  WriteText(directory + "/manifest.json", ToJson(other));
+  EXPECT_EQ(FindLatest(root, &found, &why), Status::kCorrupt);
+  EXPECT_NE(why.find("number 7"), std::string::npos) << why;
+}
+
+TEST(CheckpointStore, NumbersGoUpEvenWhenStepsGoBack) {
+  const std::string root = Root("numbers");
+  uint64_t number = 0;
+  // Resumed from step 10 after 30, and saved again at 15.
+  for (uint64_t step : {10u, 20u, 30u, 15u}) {
+    Save(root, step);
+    const Manifest m = Newest(root);
+    EXPECT_EQ(m.sequence, ++number);
+    EXPECT_EQ(m.step, step);
+    EXPECT_EQ(m.time, At(step).time) << "to the bit";
+    EXPECT_EQ(m.time_unit, "min");
+  }
+  // The newest one, committed again, is the same checkpoint.
+  std::string why;
+  ASSERT_EQ(CommitCheckpoint(root, "step-15", 1, At(15), &why), Status::kOk)
+      << why;
+  EXPECT_EQ(Newest(root).sequence, 4u);
+}
+
+// A simulator may delete the checkpoint before to make room for the next.
+TEST(CheckpointStore, TheNumberSurvivesTheCheckpointBefore) {
+  const std::string root = Root("deleted");
+  Save(root, 1);
+  Save(root, 2);
+  for (const char* name : {"/manifest.json", "/part-00000.h5", ""}) {
+    ASSERT_EQ(std::remove((root + "/step-2" + name).c_str()), 0) << name;
+  }
+  Save(root, 3);
+  EXPECT_EQ(Newest(root).sequence, 3u);
+}
+
+// What 0.3 to 0.5.1 wrote: refused by name, and before a new checkpoint is
+// written beside it.
+TEST(CheckpointStore, AStoreWithoutNumbersIsRefused) {
+  const std::string root = Root("format1");
+  WriteText(root + "/latest",
+            "{\"abmio_pointer\": 1, \"checkpoint\": \"step-1\"}\n");
+  FoundCheckpoint found;
+  std::string directory, why;
+  EXPECT_EQ(FindLatest(root, &found, &why), Status::kBadHeader);
+  EXPECT_NE(why.find(root + "/latest"), std::string::npos) << why;
+  EXPECT_NE(why.find("format 1, which has no sequence number"),
+            std::string::npos)
+      << why;
+  EXPECT_EQ(PrepareCheckpoint(root, "step-2", &directory, &why),
+            Status::kBadHeader);
+  EXPECT_FALSE(Exists(root + "/step-2"));
+  EXPECT_EQ(CommitCheckpoint(root, "step-2", 0, At(2), &why),
+            Status::kBadHeader);
+}
+
+TEST(CheckpointStore, ATimeThatCannotBeRecordedIsRefused) {
+  const std::string root = Root("time");
+  std::string directory, why;
+  ASSERT_EQ(PrepareCheckpoint(root, "a", &directory, &why), Status::kOk);
+  SimulationRecord at;
+  at.time = std::nan("");
+  EXPECT_EQ(CommitCheckpoint(root, "a", 0, at, &why), Status::kBadSchema);
+  at.time = 0;
+  at.time_unit = "a \"minute\"";
+  EXPECT_EQ(CommitCheckpoint(root, "a", 0, at, &why), Status::kBadSchema);
+  EXPECT_NE(why.find("unit of time"), std::string::npos) << why;
 }
 
 TEST(CheckpointStore, NamesThatCouldEscapeAreRefused) {
@@ -184,7 +287,8 @@ TEST(CheckpointStore, NamesThatCouldEscapeAreRefused) {
     EXPECT_EQ(PrepareCheckpoint(root, bad, &directory, &why),
               Status::kBadSchema)
         << bad;
-    EXPECT_EQ(CommitCheckpoint(root, bad, 0, &why), Status::kBadSchema) << bad;
+    EXPECT_EQ(CommitCheckpoint(root, bad, 0, {}, &why), Status::kBadSchema)
+        << bad;
   }
 }
 

@@ -7,7 +7,19 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
-- **Decided on 28 December 2026, not built.** When a checkpoint cannot be saved (`docs/SAVE-FAILURES.md`): folders tried in order
+- **Checkpoints are numbered; the manifest and `latest` are of format 2.** Both carry a sequence number, one more for each
+  checkpoint whatever its step, and the manifest the step and the simulated time too, so that the newest of several folders can
+  be told and how far behind an older one is (`docs/SAVE-FAILURES.md`). **Stores written by 0.3 to 0.5.1 are refused**, by name: no simulator had
+  used them. The part files are unchanged. `CommitCheckpoint` takes the `SimulationRecord`; `PointerJson` is now `ToJson(Pointer)`.
+- **A label for runs that began elsewhere**: `LegacyOrigin` (`abmio/records.h`) makes a lineage row saying that a run was taken over
+  from a save made by other means, by what and when; every later checkpoint carries it.
+- **Messages, and no unfinished files left behind**: the first part of `docs/SAVE-FAILURES.md` to be built. A simulator
+  gives a writer or a reader a function that receives its messages (`CheckpointOptions::notify`, `abmio/notice.h`), and connects it to its
+  own log; there is none for the whole process. Without one, warnings and errors go to the standard error stream. A
+  `CheckpointWriter` that does not finish, because the disk is full or because it is destroyed before `Close`, now deletes the `.tmp`
+  file it was writing, and only that one, and says so. Files and formats are unchanged. Whether abm-io refuses a second
+  save at the same time, where HDF5 is not thread-safe, is deferred to the decision on write-behind checkpoints.
+- **Decided on 28 December 2026.** When a checkpoint cannot be saved (`docs/SAVE-FAILURES.md`): folders tried in order
   and a hook that may ask; a sequence number in the manifest, and how far behind an older checkpoint is; abm-io deletes only its own
   unfinished file, and says so; at a restart it waits for a missing folder, up to a time limit that
   its warning states, with the option that changes it. For this abm-io gets one channel for messages,

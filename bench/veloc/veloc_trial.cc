@@ -324,7 +324,7 @@ int main(int argc, char** argv) {
       write = Since(w);
       MPI_Barrier(MPI_COMM_WORLD);
       if (rank == 0 && abmio::CommitCheckpoint(where, name, uint32_t(ranks),
-                                               &why) != Status::kOk) {
+                                               s.sim, &why) != Status::kOk) {
         Fail("commit", why);
       }
     }
