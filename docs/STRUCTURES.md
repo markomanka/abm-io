@@ -176,18 +176,26 @@ This is a plan: today its geometry is a volume of labelled voxels that does not 
 
 - Flow and wall mechanics are solved outside the simulator, by a separate program, through files.
 - The heartbeat reaches the cells as a summary of one beat for each place on the lumen, such as the mean shear.
-- Growth **accumulates** while the wall stays still. When it amounts to 3 % of the lumen's area at any place, or after
-  three days, the wall moves and the solver runs again.
+- Growth **accumulates** while the wall stays still, and two rules decide what happens next. They were one rule until
+  1 January 2027
+  ([amendment](https://github.com/markomanka/ATHEoRyOfeverything/blob/96d6404/docs/heartbeat-and-growth.md#amendment-of-1-january-2027-growth-rate-r2-and-r3)):
+  - **the wall takes a step** when any point of its surface has moved 5 µm, or when the lumen's area has changed by 3 %, whichever comes first;
+  - **the solver runs again** when the lumen's area at any place differs by 3 % from that of the last solution, or after three days.
+
+  Where a lesion covers only part of the circumference the wall can therefore move without a new solution: at 3 % of the lumen, one
+  on a quarter of it has moved the surface there by 15 µm (computed by the model).
 
 This note calls that a **solver exchange**. It is not abm-io's *exchange*, which moves agents between processes
 and is the work of version 0.6.0.
 
 ```mermaid
 flowchart TD
-  A["Cells live and add tissue, hour by hour.<br/>The wall stays still; growth accumulates"] --> B{"3 % of the lumen,<br/>or 3 days?"}
-  B -- "no" --> A
-  B -- "yes" --> C["The accumulated growth moves the wall,<br/>and the cells with it"]
-  C --> D["The solver reads the new wall<br/>and computes one heartbeat"]
+  A["Cells live and add tissue, hour by hour.<br/>The wall stays still; growth accumulates"] --> B{"Wall: 5 µm anywhere,<br/>or 3 % of the lumen?<br/>Flow: 3 days?"}
+  B -- "none" --> A
+  B -- "any" --> C["The accumulated growth moves the wall,<br/>and the cells with it"]
+  C --> F{"Since the last solution:<br/>3 % of the lumen, or 3 days?"}
+  F -- "no" --> A
+  F -- "yes" --> D["The solver reads the new wall<br/>and computes one heartbeat"]
   D --> E["A summary comes back:<br/>shear, stress and stretch at each place"]
   E --> A
   A -. "a checkpoint may be taken here" .-> G[("Checkpoint")]
@@ -197,8 +205,8 @@ A checkpoint may fall between two solutions, so the shape of the wall is not eno
 
 | What a checkpoint must hold | Why | Can abm-io hold it? |
 | --- | --- | --- |
-| The wall as it is now | A run resumes on the same shape. In a large vessel the wall moves in several steps, so it may not be the wall last solved on | As voxels, in a record, until `/environment` exists (below); as a mesh, no (M1) |
-| Growth by place and kind of tissue: the total, and the part not yet applied | The part not applied decides the next solution, and moves the wall there | Yes, a table |
+| The wall as it is now | A run resumes on the same shape. The wall may move several times between two solutions, so it may not be the wall last solved on | As voxels, in a record, until `/environment` exists (below); as a mesh, no (M1) |
+| Growth by place and kind of tissue: the total, and the part not yet applied | The part not applied decides when the wall moves next, and by how much | Yes, a table |
 | A ledger for the whole vessel, one row per kind (cells by type, matrix, lipid, lipoproteins outside cells): what was added and removed since the start, and the sum of the absolute differences found at every move of the wall | Totals are checked against it at every solution; a restart must not reset either. Not by place, which would not balance without recording every movement between places | Yes, a table |
 | The wall's mechanical state: its unloaded shape or prestress, and its stretch along the vessel | Without it wall and plaque get the wrong stretch | One value or more per place, a table; on a mesh, with M1 |
 | The last summary of the heartbeat, for each place | Cells use it until the next solution | Yes, a table |
@@ -210,7 +218,8 @@ A checkpoint may fall between two solutions, so the shape of the wall is not eno
 
 The rows marked *yes*, and a wall of voxels, are tried in toy form in `tests/checkpoint_solver_state_test.cc`: a run
 stopped between two solutions calls the solver at the same hours as an uninterrupted one, and ends the same to the
-bit. Without the growth not yet applied it ends differently, and nothing says so.
+bit. Without the growth not yet applied it ends differently, and nothing says so. The toy keeps the single rule of 27 December 2026, 3 % or
+three days; the limit of 5 µm is one more row in its table of limits.
 
 **Store what is always defined, and compute the rest.** The model needs the delay between shear and stretch, an
 angle with no value where nothing stretches. What it stores instead is the first harmonic of each, two numbers that are
@@ -255,7 +264,7 @@ the proposals are abm-io's, and none is decided.
 asked for. The BioDynaMo fork tried it on a simple slab moved back and forth: on a grid fixed in space no method kept
 the profile, not even those that keep amounts exactly. So the model's substances live on a **grid attached to the tissue**. It is the wall at
 its average pressure, as it was when the grid was last made; it moves with the tissue, and is made again when growth has
-distorted it: fewer than ten times in a run, for growth spread through the intima (estimate). `/environment` as specified, values with an origin, a spacing and a unit, would then
+distorted it: eight times in a run, for growth spread evenly through the intima (computed; more below). `/environment` as specified, values with an origin, a spacing and a unit, would then
 describe where the tissue was, not where it is.
 
 **Proposed: a grid is described once, and each field names its grid.** Several substances share one grid, and all that is said of
@@ -284,15 +293,26 @@ new grid, or between two, equals one never stopped, to the bit. Without the map 
 2026, after that result. Until `/environment` exists the check is the simulator's. A table that is missing is refused when it is asked for;
 what nothing prevents is a simulator that does not ask, and takes the positions from the origin and the spacing.
 
-**Nothing in abm-io depends on how many times the grid is made again.** The model computed 7 or 8 times for growth spread through
-the intima, and 9 to 17 if cells divide only in a layer under the surface 50 to 20 µm deep, which it has not decided (reported on
-1 January 2027). A checkpoint holds the present grid and its map, not the ones before, so the count changes neither its layout
-nor its size.
+**Nothing in abm-io depends on how many times the grid is made again.** The model makes a new grid when a voxel has doubled its volume, or
+when one side is twice as stretched as another. From a healthy wall to the end of a run, when three quarters of the lumen are gone:
 
-**Open: the step near closure.** The model also reports that, with the lumen almost closed and growth at its fastest, 3 % of the lumen is
-reached every 40 minutes, less than its step of one hour. A shorter step would do, as long as it stays well above the ten minutes
-above; if its length changes during a run, it is part of the state, and a checkpoint must hold it. Solving flow more than once
-within a step would change the order of the step, on which the paragraph above rests. The choice is the model's.
+| Where the growth happens | New grids |
+| --- | --- |
+| Spread evenly through the intima | 8 |
+| In a layer under the surface, 50 or 40 µm deep | 9 |
+| 30 µm deep | 11 |
+| 20 µm deep | 13 |
+| 10 µm deep | 21 |
+
+So "fewer than ten" needs a layer at least about 40 µm deep, and the model has not decided where its cells divide. A checkpoint holds the
+present grid and its map, not the ones before, so the count changes neither its layout nor its size. *Corrected on 1 January 2027:* the
+counts given here before, 7 or 8 and 9 to 17, left out the rule on stretch, as the fork found. The table is the
+model's; a separate calculation on a ring, made for this note, gives the same numbers, and in it stretch is what calls for every new grid.
+
+**Closed on 1 January 2027: the step near closure.** This note asked what happens when 3 % of the lumen is reached in less than the model's step of one
+hour. Within a run that does not happen: the run ends when three quarters of the lumen are gone, after 46 solutions, the last ones 8.7 hours apart at the fastest
+growth. The step of one hour stays, and so does its order, with one solution at most in a step. If the model ever followed a vessel further, the question
+would return: to 98 % closed, a solution would be due every 40 minutes.
 
 Regular grids come first, since the model needs no other. A new grid may have another shape; each checkpoint carries its own.
 
