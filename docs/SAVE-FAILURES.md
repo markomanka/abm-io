@@ -1,7 +1,7 @@
 # When a checkpoint cannot be saved
 
-A design for 0.6.0. Proposed on 26 December 2026, **decided on 28 December 2026** (*Decided*, at the end), and built in
-part (*What is built*, next). It starts from a question of the owner's: when the disk is full, is the user told and offered another place, or
+A design for 0.6.0. Proposed on 26 December 2026, **decided on 28 December 2026** (*Decided*, at the end), and built
+for a single process (*What is built*, next). It starts from a question of the owner's: when the disk is full, is the user told and offered another place, or
 is everything lost?
 
 Related: [INTEGRATION.md](INTEGRATION.md), *Checkpoint files*, is the contract; [RATIONALE.md](RATIONALE.md)
@@ -11,7 +11,7 @@ storage, this note about another folder.
 
 ## What is built
 
-As of 1 January 2027, on `main`, for a single process:
+As of 2 January 2027, on `main`, for a single process:
 
 | Part | State |
 | --- | --- |
@@ -19,11 +19,12 @@ As of 1 January 2027, on `main`, for a single process:
 | The writer deletes its own unfinished `.tmp`, and says so | built |
 | The save policy: folders in order, the hook, `CheckpointSaver` (`include/abmio/save.h`) | built |
 | The sequence number, the step and the time in the manifest (`include/abmio/manifest.h`) | built |
-| The file that tells every folder which checkpoint is the newest | not built |
-| `FindNewest`, with the wait for a missing folder | not built |
+| The file `newest`, which tells every folder which checkpoint is the newest | built |
+| `FindNewest`, with the wait for a missing folder | built |
+| Writing over a checkpoint left just before it became visible | built |
 
-Until the last two are built, abm-io cannot by itself restart a run that fell back to a second folder: the simulator has to point
-`FindLatest` at the right one. They are released together, in 0.6.0.
+All of it is for 0.6.0. Not built: the part for runs of many processes, which needs the transport interface (#84), and checkpoints written behind the
+simulation.
 
 ## What happens today
 
@@ -76,16 +77,21 @@ class CheckpointSaver {  // one for each simulation
 };
 ```
 
-Still a sketch, whose names are open:
+And for a restart, in the same header:
 
 ```cpp
-// The newest checkpoint of all the policy's folders. It may have to warn, wait and ask.
-// SavePolicy gains:
-//   std::chrono::seconds wait_for_folders{600};         // at a restart; 0: do not wait
+// SavePolicy also has:
+//   std::chrono::seconds wait_for_folders{600};         // 0: do not wait
 //   std::string wait_option_name = "wait_for_folders";  // as the simulator's users know it
+//   std::function<MissingAnswer(const MissingFolders&)> on_missing;  // may be empty
+
+// The newest checkpoint of all the policy's folders. It may have to warn, wait and ask.
 Status FindNewest(const SavePolicy& policy, FoundCheckpoint* out,
                   std::vector<std::string>* unreachable, std::string* why);
 ```
+
+A simulator that restarts calls `FindNewest` first, and then makes a `CheckpointSaver` to go on saving: `Start` creates folders, and
+`FindNewest` has to see them as they were.
 
 `PrepareCheckpoint`, `CommitCheckpoint` and `FindLatest` stay, for simulators that prefer to do
 this themselves.
@@ -103,8 +109,8 @@ this themselves.
   warning names them and their size. If only the last flush failed, the checkpoint is whole there too, and the warning says so.
 - **Every save begins again with the first folder.** On a disk that stays full this costs, each time, the writing up to the point where it fills.
 
-**What it does not see:** a folder that held no checkpoint yet, on a disk unmounted during the run, if its name remains as an empty folder. It
-looks like the folder it was. The small file of the next part, present in every folder from the start, will tell them apart.
+- **It tells every folder which checkpoint is the newest**, in the file `newest` (below), at the start and after each save. A folder it
+  cannot tell gives one warning, until it can be told again: so the loss of a second folder is known before it is needed.
 
 ## How the user is told
 
@@ -132,6 +138,10 @@ the others were given.
 | An unfinished file could not be deleted: why, and that it may be deleted by hand | warning |
 | A folder failed and the next one is tried; the checkpoint is not where it was expected | warning |
 | A folder is missing at restart, and abm-io is waiting for it: how long at most, and which option changes that | warning, repeated |
+| The wait ended: the folder is back; or the hook answered to go on without it | information; warning |
+| The restart stopped | error, besides the answer returned |
+| A folder could not be told which checkpoint is the newest | warning, once until it can |
+| A checkpoint that a killed run left is written again | information |
 | The save failed in every folder | error, besides the answer returned |
 
 - **Messages inform, the hook asks.** A message expects no answer, so a simulator may connect the messages and leave the hook empty.
@@ -142,7 +152,7 @@ the others were given.
   thread, and the simulator's function must allow it. So must a function shared by simulations that save from different threads.
 - The log cannot be a file of abm-io's: the disk it would be written to may be the one that is full.
 - **The save policy also carries the limit for waiting and the name of the simulator's own option** (`wait_for_folders` and
-  `wait_option_name` in the sketch), so that a warning names something the user can change.
+  `wait_option_name`), so that a warning names something the user can change.
 
 BioDynaMo has a log with the same three levels (`Log::Info`, `Log::Warning`, `Log::Error`), so the fork's part is a function of a
 few lines. How its users are asked, and whether they are, is the fork's to design.
@@ -166,27 +176,74 @@ accepted and labelled ([INTEGRATION.md](INTEGRATION.md), *Provenance*, `LegacyOr
 
 The number orders checkpoints; it does not say what is lost by using an older one. So the manifest also carries the **step and
 the simulated time**, and after each save every folder that can be reached is told, in a small file, which checkpoint is
-now the newest, where it is, and those three values. A restart can then say, for instance: *the newest checkpoint is number 41, at
-step 4100, in a folder that is missing; the newest here is number 38, at step 3800*. That file is written if possible: where it could
-not be, the distance is unknown, and the message says so.
+now the newest, where it is, and those three values. As built, `<folder>/newest`, replaced by rename as `latest` is:
+
+```json
+{"abmio_newest": 1, "sequence": 41, "checkpoint": "s41", "step": 4100, "time": 68.5, "time_unit": "min", "folder": "/media/usb/run7", "folders": [
+  "/home/me/run7",
+  "/media/usb/run7"
+]}
+```
+
+- It is there from `Start` on, with `sequence` 0 and no checkpoint at first. So **an empty folder is known to be wrong**: when a disk is unmounted,
+  an empty folder of the same name may stay. A folder that is in `folders` and has neither `latest` nor `newest` counts as missing, at a restart
+  and during a run.
+- It is written if possible. Where it could not be, it is older than the truth, and abm-io cannot know it: so it only ever
+  adds a reason to wait, and never takes one away. The one use of `folders` that does is this: if every folder the run has used has been
+  read, a folder that is missing and not among them is new, and is not waited for.
+- It decides nothing about a single folder: `latest` does, as before. `FindLatest` does not read it.
+- **abm-io never opens a path read from it.** It is shown to the user. A file may be damaged, or come from another machine, and names read from
+  files have never been allowed to lead elsewhere.
 
 **A folder that is not there at restart.** If the newest checkpoint is on a disk that is no longer plugged in, the
 restart would quietly continue from an older one. So abm-io **warns and waits, up to a time limit**, since waiting has a cost: on a
-cluster it uses up the allocation. It looks again at intervals. The first warning says everything needed to act, and later ones
-repeat the time left:
+cluster it uses up the allocation. It looks again every second. The first warning says everything needed to act, and later ones
+repeat it with the time left, every minute or every tenth of the limit, whichever is longer:
 
-> The folder /media/usb/run7 cannot be read. The newest checkpoint is there: number 41, step 4100. The newest that can be read is
-> number 38, step 3800. Waiting for the folder for 10 minutes at most, until 07:36; then the restart stops, and nothing is lost. To
-> wait longer, or not at all, change `wait_for_folders` (now 10 minutes).
+> The folder /media/usb/run7 cannot be read: it is missing. The newest checkpoint is number 41, at step 4100 and time 68.5 min, in
+> /media/usb/run7. The newest that can be read is number 38, at step 3800 and time 63.5 min, in /home/me/run7. Waiting for 10 minutes at
+> most, until 07:36; then the restart stops, and nothing is lost. To wait longer, or not at all, change `wait_for_folders` (now 10 minutes).
 
-- **The wait ends** when the folder is back; when the simulator answers through the hook: go on without it, wait longer, or stop; or at
-  the limit. At the limit the restart **stops** with an error that names the option again. It never goes on from the older checkpoint by
-  itself.
+- **The wait ends** when the folder is back; when the simulator answers through the hook `on_missing`: go on without it, look in another folder
+  too, or stop; or at the limit. The hook is called once before waiting, and at the limit, where it may also answer to wait as long once more.
+- At the limit the restart **stops** with an error that names the option again, and says what can be done. It never goes on from the older
+  checkpoint by itself. Without a hook, whoever wants the older one takes the folder out of the list, and deletes the file `newest` that the
+  message names.
+- **A missing folder is waited for even if the newest checkpoint known can be read.** What the other folders were told may be old.
+- **It does not wait when that cannot help**: when every folder can be read, but one was told of a newer checkpoint than any of them has.
+  That is the case of a folder the hook named during the run, if the policy of the restart does not have it. The hook is asked, or the restart
+  stops at once and names the folder to add.
+- **Damage is refused at once**: a `latest` or a `newest` that cannot be understood, or a newest checkpoint that is not whole. Waiting does
+  not mend it, and the one before is not taken in its place.
 - **The limit is 10 minutes unless the simulator sets another**: enough to plug in a disk, little on an allocation. Zero means
   not to wait. The value is a guess, to be looked at again with use.
 - The warning names abm-io's option. A simulator that gives its users another name for it passes that name on, so that the message
   tells them something they can change. BioDynaMo will set its own limit and pass its own option's name (agreed on 28 December 2026).
 - A folder that was never used is not an error if it can be reached and is empty.
+- **`FindNewest` is for a restart, not for asking whether there is anything to restart from.** Before the first run no folder exists, which looks the
+  same as all the disks being away, so it would wait. The message says so.
+
+**A checkpoint left just before it became visible** (found on 1 January 2027, decision 11). A save ends with two small files: the manifest, and
+then `latest`, which makes the checkpoint visible. A run killed between the two leaves a whole checkpoint that nobody can see. Started again from the
+one before, the run reaches the same step, and until 0.6.0 its save was refused as "already complete", every time, until someone deleted the folder by hand.
+
+Now such a checkpoint is **written over**. It is recognised by its number: numbers only go up, so if `latest` has not reached the manifest's number,
+it never named that checkpoint. In detail, for a checkpoint that has a manifest:
+
+| `latest` in that folder | The checkpoint |
+| --- | --- |
+| names it | is the newest: refused |
+| names another, with a higher number | has been visible: refused |
+| names another, with the same number or a lower one | was never visible: written over |
+| is missing, and `newest` has a lower number | was never visible, as when the first save of a folder is cut short: written over |
+| is missing, and so is `newest`, or it has the same number or a higher one | may have been visible: refused |
+
+- A manifest that cannot be read, or that names another checkpoint, is refused too: nothing is known about it.
+- It holds for `PrepareCheckpoint` as for the saver. The saver gives a message.
+- While it is being written again it is no more visible than before, so a second interruption does no harm.
+- **Whoever turns `latest` back by hand** to an older checkpoint also lets the later ones be written over, as the run reaches their names again.
+- Tested by ending the process at each of the ten flushes of a save, for a first and for a second checkpoint, and starting it again
+  (`tests/disk_failure_test.cc`).
 
 **Room taken by the attempt that failed.** Its `.tmp` file would stay, on a disk that has none to spare. The writer deletes the
 `.tmp` file it was writing itself, and nothing else, and says so in a message with the file's path and size. It does so when `Close`
@@ -222,6 +279,9 @@ shared by the whole process, and would not see the simulator's own calls to HDF5
 
 ## What it cannot do
 
+- Put two branches of a run back together. If a restart goes on without a missing folder, as the hook may ask, and other folders were not told
+  what it holds, the same numbers may be given twice. When the folder comes back, its checkpoints and the new ones cannot be told apart by number.
+- Tell a folder unmounted during a run from the folder it was, if `newest` could not be written there and it held no checkpoint.
 - Save a run whose process is killed, or whose simulator ignores the answer.
 - Know in advance that a save will fit. Asking the file system for its free space is cheap and could warn
   early, but quotas and other programs make the answer unreliable: it can add a warning, never replace the
@@ -266,5 +326,10 @@ On 1 January 2027, for the save policy:
     way, and it creates a missing folder silently: tried on 1 January 2027, a checkpoint saved after its folder had gone was reported as saved,
     with number 1.
 
-The rest of this note, such as the names in the sketches, the small file that tells the distance and the 10 minutes, is
-how these are meant to be met, and may change as they are built.
+On 2 January 2027:
+
+11. **A checkpoint that never became visible may be written over**, recognised by a number that `latest` has not reached. The alternatives were to
+    document the refusal and leave it, or to correct it apart from this work. The rule for a folder without `latest` was added in building it: the
+    number alone would have allowed visible checkpoints to be written over if `latest` had been lost.
+
+The rest of this note, such as the names, the file `newest` and the 10 minutes, is how these are met, and may change until 0.6.0 is released.

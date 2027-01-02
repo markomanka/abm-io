@@ -56,6 +56,7 @@ CheckpointSaver::CheckpointSaver(SavePolicy policy)
 Status CheckpointSaver::Open(const std::string& path, Folder* folder,
                              bool* created, std::string* why) const {
   *created = IsMissing(path);
+  Newest told;
   Status s = durable::MakeDirectories(path, why);
   Pointer latest;
   bool missing = false;
@@ -63,8 +64,14 @@ Status CheckpointSaver::Open(const std::string& path, Folder* folder,
     s = store::ReadPointer(path, &latest, &missing, why);
   }
   if (s == Status::kOk) {
+    s = store::ReadNewest(path, &told, &missing, why);
+  }
+  if (s == Status::kOk) {
     folder->path = path;
     folder->latest = latest;
+    folder->told = told;
+    folder->marked = !missing;
+    folder->lost = false;
   }
   return s;
 }
@@ -93,7 +100,11 @@ Status CheckpointSaver::Start(std::string* why) {
       first = first == Status::kOk ? s : first;
       continue;
     }
-    highest_ = std::max(highest_, folder.latest.sequence);
+    highest_ =
+        std::max({highest_, folder.latest.sequence, folder.told.sequence});
+    if (folder.told.sequence > newest_.sequence) {
+      newest_ = folder.told;
+    }
     if (is_new) {
       created.push_back(folder.path);
     }
@@ -116,13 +127,62 @@ Status CheckpointSaver::Start(std::string* why) {
     return Fail(first, why,
                 "checkpoints cannot be saved as asked: " + Reasons(failures));
   }
+  // A folder used without this class, or whose file `newest` could not be
+  // written, may hold a newer one than any folder was told of.
+  for (const Folder& folder : folders_) {
+    Manifest manifest;
+    bool missing = false;
+    if (folder.latest.sequence > newest_.sequence &&
+        store::ReadManifest(folder.path, folder.latest.checkpoint, &manifest,
+                            &missing, nullptr) == Status::kOk &&
+        !missing && manifest.sequence == folder.latest.sequence) {
+      newest_.sequence = manifest.sequence;
+      newest_.checkpoint = manifest.checkpoint;
+      newest_.step = manifest.step;
+      newest_.time = manifest.time;
+      newest_.time_unit = manifest.time_unit;
+      newest_.folder = FolderText(folder.path);
+    }
+  }
   started_ = true;
+  TellFolders();
   return Status::kOk;
+}
+
+// Writes `newest` in every folder that is still the one it was. Warns once of
+// each that cannot be told, until it can again.
+void CheckpointSaver::TellFolders() {
+  newest_.folders.clear();
+  for (const Folder& folder : folders_) {
+    newest_.folders.push_back(FolderText(folder.path));
+  }
+  for (Folder& folder : folders_) {
+    std::string why;
+    Status s = Check(&folder, &why);
+    if (s == Status::kOk && !(folder.marked && folder.told == newest_)) {
+      const std::string path = store::Join(folder.path, store::kNewest);
+      s = durable::WriteFile(path, ToJson(newest_), &why);
+      if (s == Status::kOk) {
+        folder.told = newest_;
+        folder.marked = true;
+      } else {
+        DeleteTemporary(path + ".tmp");
+      }
+    }
+    if (s != Status::kOk && !folder.lost) {
+      Tell(policy_.notify, Notice::kWarning,
+           "The folder " + folder.path +
+               " could not be told which checkpoint is the newest: " + why +
+               ". Checkpoints may not be saved there either.");
+    }
+    folder.lost = s != Status::kOk;
+  }
 }
 
 // Whether the folder is still the one it was. It may have a newer `latest`
 // than we wrote, if the simulator commits there by itself, but not an older one
-// and not none.
+// and not none. If it had none yet, its file `newest` tells it from the empty
+// folder that stays when a disk is unmounted.
 Status CheckpointSaver::Check(Folder* folder, std::string* why) {
   if (IsMissing(folder->path)) {
     return Fail(Status::kIo, why, "the folder is missing");
@@ -141,6 +201,19 @@ Status CheckpointSaver::Check(Folder* folder, std::string* why) {
                     (missing ? "there is none"
                              : "names " + now.checkpoint + ", number " +
                                    std::to_string(now.sequence)));
+  }
+  if (missing && folder->marked) {
+    uint64_t bytes = 0;
+    bool no_mark = false;
+    const Status m = durable::SizeOf(store::Join(folder->path, store::kNewest),
+                                     &bytes, &no_mark, why);
+    if (m != Status::kOk) {
+      return m;
+    }
+    if (no_mark) {
+      return Fail(Status::kIo, why,
+                  "the folder is not as it was: its file `newest` is gone");
+    }
   }
   folder->latest = now;
   highest_ = std::max(highest_, now.sequence);
@@ -219,15 +292,22 @@ Status CheckpointSaver::TryIn(Folder* folder, const std::string& checkpoint,
   }
   if (!folder->written) {
     std::string directory;
+    bool again = false;
     s = store::PrepareIn(folder->path, checkpoint,
                          folder->unfinished.count(checkpoint) != 0, &directory,
-                         why);
+                         &again, why);
     if (s == Status::kBadSchema) {
       *hopeless = true;
       return s;
     }
     if (s != Status::kOk) {
       return s;
+    }
+    if (again && folder->unfinished.count(checkpoint) == 0) {
+      Tell(policy_.notify, Notice::kInfo,
+           "Checkpoint " + checkpoint + " in " + folder->path +
+               " was left unfinished by a run that stopped, and is written "
+               "again.");
     }
     folder->attempted = true;
     s = write(directory, why);
@@ -256,11 +336,13 @@ Status CheckpointSaver::UseFirst(const std::string& path, std::string* why) {
   if (created) {
     Tell(policy_.notify, Notice::kInfo, "The folder " + path + " was created.");
   }
-  highest_ = std::max(highest_, folder.latest.sequence);
+  highest_ = std::max({highest_, folder.latest.sequence, folder.told.sequence});
   for (std::size_t i = 0; i < folders_.size(); ++i) {
     if (SameFolder(path, folders_[i].path)) {
       // Known already, and named on purpose: taken as it is now.
       folders_[i].latest = folder.latest;
+      folders_[i].told = folder.told;
+      folders_[i].marked = folder.marked;
       std::rotate(folders_.begin(), folders_.begin() + std::ptrdiff_t(i),
                   folders_.begin() + std::ptrdiff_t(i) + 1);
       return s;
@@ -348,8 +430,16 @@ Status CheckpointSaver::Save(const std::string& checkpoint, uint32_t parts,
                    ".");
         }
         TellWhatStays(checkpoint, parts, folder.path);
+        newest_.sequence = folder.sequence;
+        newest_.folder = FolderText(folder.path);
+        newest_.checkpoint = checkpoint;
+        newest_.step = at.step;
+        newest_.time = at.time;
+        newest_.time_unit = at.time_unit;
+        const std::string path = folder.path;
+        TellFolders();
         if (saved_in != nullptr) {
-          *saved_in = folder.path;
+          *saved_in = path;
         }
         return s;
       }
@@ -358,6 +448,7 @@ Status CheckpointSaver::Save(const std::string& checkpoint, uint32_t parts,
         return Fail(s, why, folder.path + ": " + problem);
       }
       failed = true;
+      folder.lost = true;  // said below, or in the answer
       failure.tried.push_back({folder.path, problem});
       if (i + 1 < folders_.size()) {
         Tell(policy_.notify, Notice::kWarning,

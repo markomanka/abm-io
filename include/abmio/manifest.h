@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-// The two small files that make a checkpoint visible only when it is complete
-// (docs/INTEGRATION.md, "A checkpoint becomes visible only when it is
-// complete"; docs/RATIONALE.md, entry 10): the manifest, which lists a
-// checkpoint's parts, and the pointer, which names the newest checkpoint.
+// The small files of a store of checkpoints. Two of them make a checkpoint
+// visible only when it is complete (docs/INTEGRATION.md, "A checkpoint becomes
+// visible only when it is complete"; docs/RATIONALE.md, entry 10): the
+// manifest, which lists a checkpoint's parts, and the pointer, which names the
+// newest checkpoint of its folder. The third, `newest`, tells a folder where
+// the newest checkpoint of the whole run is, when the run saves in several
+// (docs/SAVE-FAILURES.md).
 //
-// Both are JSON of a fixed shape, so that `cat` shows them and any language
+// All are JSON of a fixed shape, so that `cat` shows them and any language
 // reads them. They are read from files that may be damaged or hostile, so
 // the parsers accept that shape and nothing else: no unknown or repeated keys,
 // no escapes, names only from IsCheckpointName's alphabet, numbers that fit in
@@ -25,12 +28,13 @@ namespace abmio {
 
 constexpr uint32_t kManifestFormat = 2;
 constexpr uint32_t kPointerFormat = 2;
+constexpr uint32_t kNewestFormat = 1;
 constexpr std::size_t kMaxManifestBytes = std::size_t{16} << 20;
 
 /// Whether `name` may name a checkpoint or a part: 1 to 128 characters from
 /// letters, digits, '.', '_' and '-', not starting with '.', and neither
-/// "latest" nor ending in ".tmp", which the store uses itself. Such a name
-/// cannot leave the directory it is joined to.
+/// "latest", "newest" nor ending in ".tmp", which the store uses itself. Such a
+/// name cannot leave the directory it is joined to.
 bool IsCheckpointName(const std::string& name);
 
 struct ManifestPart {
@@ -80,5 +84,33 @@ struct Pointer {
 std::string ToJson(const Pointer& pointer);
 Status ParsePointer(const char* data, std::size_t size, Pointer* out,
                     std::string* why);
+
+/// What every folder of a run that saves in several is told after each save:
+/// which checkpoint of the run is the newest, and where it is.
+struct Newest {
+  /// The run's folders, as FolderText gives them. For people, and to recognise
+  /// a folder that should not be empty; abm-io never opens a path read here.
+  std::vector<std::string> folders;
+  uint64_t sequence = 0;  ///< 0: no checkpoint yet, and what follows is empty
+  std::string folder;     ///< one of `folders`
+  std::string checkpoint;
+  uint64_t step = 0;
+  double time = 0;
+  std::string time_unit;
+  bool operator==(const Newest& o) const {
+    return folders == o.folders && sequence == o.sequence &&
+           folder == o.folder && checkpoint == o.checkpoint && step == o.step &&
+           time == o.time && time_unit == o.time_unit;
+  }
+};
+
+/// A folder's path as `newest` carries it: absolute, without "." or repeated
+/// or trailing '/', links not followed, and '?' for the characters that JSON
+/// would have to escape.
+std::string FolderText(const std::string& path);
+
+std::string ToJson(const Newest& newest);
+Status ParseNewest(const char* data, std::size_t size, Newest* out,
+                   std::string* why);
 
 }  // namespace abmio

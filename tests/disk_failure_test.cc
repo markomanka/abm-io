@@ -35,12 +35,15 @@
 namespace {
 // The call that fails, counted from 1; 0 for none. And the calls so far.
 int fsync_to_fail = 0, fsync_calls = 0;
-int fsync_failures = 1;  // how many in a row, from that one
+int fsync_failures = 1;   // how many in a row, from that one
+int fsync_to_die_at = 0;  // the process ends there, as if killed
 int pwrite_to_fail = 0, pwrite_calls = 0;
 }  // namespace
 
 extern "C" int fsync(int fd) {
-  ++fsync_calls;
+  if (++fsync_calls == fsync_to_die_at) {
+    ::_exit(99);
+  }
   if (fsync_to_fail != 0 && fsync_calls >= fsync_to_fail &&
       fsync_calls < fsync_to_fail + fsync_failures) {
     errno = EIO;
@@ -432,6 +435,62 @@ struct TwoFolders {
   }
 };
 
+// A run killed at any of a save's flushes, and started again: it finds a whole
+// checkpoint, does not wait for anything, and can save the same step again.
+// Between the manifest and the pointer that step was refused until 0.6.0, as
+// already complete (docs/SAVE-FAILURES.md, decision 11).
+TEST(DiskFailure, ARunKilledAtAnyFlushCanSaveThatStepAgain) {
+  for (uint64_t saved : {0u, 1u}) {  // also when it is the first checkpoint
+    int again = 0;
+    for (int k = 1; k <= 10; ++k) {
+      Store store{TemporaryRoot(), 100};
+      const std::string other = TemporaryRoot();
+      std::vector<Notice> log;
+      SavePolicy policy;
+      policy.folders = {store.root, other};
+      policy.notify = [&](const Notice& n) { log.push_back(n); };
+      std::string saved_in, why;
+      const pid_t child = ::fork();
+      if (child == 0) {
+        CheckpointSaver saver(policy);
+        if (saver.Start(&why) != Status::kOk ||
+            (saved == 1 &&
+             store.SaveWith(&saver, 1, &saved_in, &why) != Status::kOk)) {
+          ::_exit(1);
+        }
+        fsync_calls = 0;
+        fsync_to_die_at = k;
+        store.SaveWith(&saver, 2, &saved_in, &why);
+        ::_exit(2);  // more flushes expected than there are
+      }
+      int status = 0;
+      ASSERT_EQ(::waitpid(child, &status, 0), child);
+      ASSERT_TRUE(WIFEXITED(status));
+      ASSERT_EQ(WEXITSTATUS(status), 99) << "flush " << k;
+
+      FoundCheckpoint found;
+      ASSERT_EQ(FindNewest(policy, &found, nullptr, &why), Status::kOk) << why;
+      EXPECT_TRUE(log.empty()) << log[0].text;
+      const uint64_t step = found.found ? found.manifest.step : 0;
+      EXPECT_EQ(step, k >= 6 ? 2u : saved) << "flush " << k;
+      if (step == 2) {
+        continue;  // it was visible before the end
+      }
+      CheckpointSaver saver(policy);
+      ASSERT_EQ(store.SaveWith(&saver, 2, &saved_in, &why), Status::kOk)
+          << "flush " << k << ": " << why;
+      EXPECT_EQ(saved_in, store.root);
+      EXPECT_EQ(store.Latest(), 2u);
+      ASSERT_EQ(FindNewest(policy, &found, nullptr, &why), Status::kOk) << why;
+      EXPECT_EQ(found.manifest.sequence, saved + 1);
+      for (const Notice& n : log) {
+        again += n.text.find("is written again") != std::string::npos;
+      }
+    }
+    EXPECT_EQ(again, 2) << "killed at the flushes 4 and 5";
+  }
+}
+
 TEST(DiskFailure, WithTwoFoldersAFailedFlushLosesNothing) {
   // One failure: of the part's two flushes, which sends the save to the second
   // folder; or of the four of the manifest and the pointer, after which
@@ -448,6 +507,9 @@ TEST(DiskFailure, WithTwoFoldersAFailedFlushLosesNothing) {
     ASSERT_EQ(s, Status::kOk) << "flush " << k << ": " << why;
     EXPECT_EQ(saved_in, k <= 2 ? two.second.root : two.first.root) << k;
     EXPECT_EQ((k <= 2 ? two.second : two.first).Latest(), 2u) << k;
+    FoundCheckpoint found;
+    ASSERT_EQ(FindNewest(two.Policy(), &found, nullptr, &why), Status::kOk);
+    EXPECT_EQ(found.manifest.step, 2u) << k;
     int told = 0;
     for (const Notice& n : two.log) {
       told += n.text.find("stays in " + two.first.root) != std::string::npos;
@@ -515,6 +577,9 @@ TEST(DiskFailure, WithTwoFoldersAFailedWriteLosesNothing) {
     EXPECT_EQ(s, Status::kOk) << "write " << k << " of " << writes;
     EXPECT_EQ(two.first.Latest(), 0u) << "write " << k;
     ASSERT_EQ(two.second.Latest(), 2u) << "write " << k << " of " << writes;
+    FoundCheckpoint found;
+    ASSERT_EQ(FindNewest(two.Policy(), &found, nullptr, &why), Status::kOk);
+    EXPECT_EQ(found.directory, two.second.root + "/step-2");
   }
 }
 

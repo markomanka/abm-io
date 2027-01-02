@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "abmio/manifest.h"
 
+#include <unistd.h>
+
+#include <algorithm>
+#include <climits>
 #include <cmath>
 #include <locale>
 #include <set>
@@ -19,6 +23,13 @@ Status Fail(std::string* why, const std::string& message) {
 bool NameCharacter(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
          (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+}
+
+constexpr std::size_t kMaxPath = 4096;
+
+bool PathCharacter(char c) {
+  const unsigned char u = static_cast<unsigned char>(c);
+  return u >= 0x20 && u != 0x7f && c != '"' && c != '\\';
 }
 
 // A parser for exactly the JSON these files use: objects, arrays, strings
@@ -42,15 +53,17 @@ class Parser {
     Space();
     return p_ == end_;
   }
-  // A string of printable ASCII other than '"' and '\\'.
-  bool String(std::string* out) {
+  // A string of printable ASCII other than '"' and '\\'; for a `path`, longer
+  // and of any bytes that JSON does not escape.
+  bool String(std::string* out, bool path = false) {
     if (!Take('"')) {
       return false;
     }
     out->clear();
     while (p_ < end_ && *p_ != '"') {
       const char c = *p_++;
-      if (c < 0x20 || c > 0x7e || c == '\\' || out->size() >= 1024) {
+      if (!(path ? PathCharacter(c) : c >= 0x20 && c <= 0x7e && c != '\\') ||
+          out->size() >= (path ? kMaxPath : std::size_t{1024})) {
         return false;
       }
       out->push_back(c);
@@ -187,7 +200,8 @@ std::string Text(double value) {
 }  // namespace
 
 bool IsCheckpointName(const std::string& name) {
-  if (name.empty() || name.size() > 128 || name[0] == '.' || name == "latest") {
+  if (name.empty() || name.size() > 128 || name[0] == '.' || name == "latest" ||
+      name == "newest") {
     return false;
   }
   if (name.size() >= 4 && name.compare(name.size() - 4, 4, ".tmp") == 0) {
@@ -343,6 +357,122 @@ Status ParsePointer(const char* data, std::size_t size, Pointer* out,
     return Fail(why, "the pointer is malformed");
   }
   *out = std::move(pointer);
+  return Status::kOk;
+}
+
+std::string FolderText(const std::string& path) {
+  std::string whole = path;
+  if (path.empty() || path[0] != '/') {
+    char buffer[PATH_MAX];
+    const char* here = ::getcwd(buffer, sizeof buffer);
+    whole = std::string(here == nullptr ? "." : here) + "/" + path;
+  }
+  std::string out;
+  std::size_t i = 0;
+  while (i < whole.size()) {
+    const std::size_t end = std::min(whole.find('/', i), whole.size());
+    const std::string step = whole.substr(i, end - i);
+    if (!step.empty() && step != ".") {
+      out += "/" + step;
+    }
+    i = end + 1;
+  }
+  if (out.empty()) {
+    out = "/";
+  }
+  for (char& c : out) {
+    if (!PathCharacter(c)) {
+      c = '?';
+    }
+  }
+  return out.substr(0, kMaxPath);
+}
+
+std::string ToJson(const Newest& newest) {
+  std::string s = "{\"abmio_newest\": " + std::to_string(kNewestFormat) +
+                  ", \"sequence\": " + std::to_string(newest.sequence);
+  if (newest.sequence != 0) {
+    s += ", \"checkpoint\": \"" + newest.checkpoint +
+         "\", \"step\": " + std::to_string(newest.step) +
+         ", \"time\": " + Text(newest.time) + ", \"time_unit\": \"" +
+         newest.time_unit + "\", \"folder\": \"" + newest.folder + "\"";
+  }
+  s += ", \"folders\": [";
+  for (std::size_t i = 0; i < newest.folders.size(); ++i) {
+    s += (i == 0 ? "\n  \"" : ",\n  \"") + newest.folders[i] + "\"";
+  }
+  return s + "\n]}\n";
+}
+
+Status ParseNewest(const char* data, std::size_t size, Newest* out,
+                   std::string* why) {
+  const std::string bad = "the file `newest` is malformed";
+  if (size > kMaxManifestBytes) {
+    return Fail(why, "the file `newest` is larger than abm-io accepts");
+  }
+  Newest n;
+  Parser in(data, size);
+  bool version = false, other = false;
+  std::set<std::string> seen;
+  const bool ok = Object(in, [&](const std::string& key) {
+    seen.insert(key);
+    if (key == "abmio_newest") {
+      uint64_t v = 0;
+      if (!in.Unsigned(&v) || v == 0) {
+        return false;
+      }
+      other = v != kNewestFormat;
+      version = !other;
+      if (other) {
+        Fail(why, "the file `newest` is of format " + std::to_string(v) +
+                      "; this abm-io reads format " +
+                      std::to_string(kNewestFormat));
+      }
+      return version;
+    }
+    if (key == "sequence") {
+      return in.Unsigned(&n.sequence);
+    }
+    if (key == "checkpoint") {
+      return in.String(&n.checkpoint) && IsCheckpointName(n.checkpoint);
+    }
+    if (key == "step") {
+      return in.Unsigned(&n.step);
+    }
+    if (key == "time") {
+      return in.Real(&n.time);
+    }
+    if (key == "time_unit") {
+      return in.String(&n.time_unit);
+    }
+    if (key == "folder") {
+      return in.String(&n.folder, true) && !n.folder.empty();
+    }
+    if (key == "folders") {
+      if (!in.Take('[')) {
+        return false;
+      }
+      do {
+        std::string folder;
+        if (!in.String(&folder, true) || folder.empty()) {
+          return false;
+        }
+        n.folders.push_back(std::move(folder));
+      } while (in.Take(','));
+      return in.Take(']');
+    }
+    return false;
+  });
+  if (other) {
+    return Status::kBadHeader;
+  }
+  // With a checkpoint all eight keys, without one only three.
+  if (!ok || !in.AtEnd() || !version || seen.count("sequence") == 0 ||
+      seen.count("folders") == 0 || seen.size() != (n.sequence != 0 ? 8 : 3) ||
+      !IsManifestTime(n.time, n.time_unit)) {
+    return Fail(why, bad);
+  }
+  *out = std::move(n);
   return Status::kOk;
 }
 

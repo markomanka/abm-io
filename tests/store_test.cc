@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,12 @@ bool Exists(const std::string& path) {
 void WriteText(const std::string& path, const std::string& text) {
   std::ofstream f(path, std::ios::binary | std::ios::trunc);
   f << text;
+}
+
+std::string ReadText(const std::string& path) {
+  std::ifstream f(path, std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(f),
+                     std::istreambuf_iterator<char>());
 }
 
 // A fresh directory for each test.
@@ -214,6 +221,45 @@ TEST(CheckpointStore, ADamagedStoreIsRefusedWithWhatIsWrong) {
   WriteText(directory + "/manifest.json", ToJson(other));
   EXPECT_EQ(FindLatest(root, &found, &why), Status::kCorrupt);
   EXPECT_NE(why.find("number 7"), std::string::npos) << why;
+}
+
+// docs/SAVE-FAILURES.md, decision 11. What a run killed just before the pointer
+// was replaced leaves is a whole checkpoint that nobody could see.
+TEST(CheckpointStore, OnlyWhatWasNeverVisibleIsWrittenOver) {
+  const std::string root = Root("never_visible");
+  std::string directory, why;
+  auto save = [&](const std::string& name) {
+    Status s = PrepareCheckpoint(root, name, &directory, &why);
+    return s == Status::kOk ? CommitCheckpoint(root, name, 0, {}, &why) : s;
+  };
+  ASSERT_EQ(save("s1"), Status::kOk) << why;
+  ASSERT_EQ(save("s2"), Status::kOk) << why;
+  const std::string pointer = ReadText(root + "/latest");
+  ASSERT_EQ(save("s3"), Status::kOk) << why;
+  WriteText(root + "/latest", pointer);  // as it was when the run was killed
+  EXPECT_EQ(save("s3"), Status::kOk) << why;
+  FoundCheckpoint found;
+  ASSERT_EQ(FindLatest(root, &found, &why), Status::kOk) << why;
+  EXPECT_EQ(found.manifest.checkpoint, "s3");
+  EXPECT_EQ(found.manifest.sequence, 3u);
+
+  // Another name saved first takes the number: still never visible.
+  WriteText(root + "/latest", pointer);
+  ASSERT_EQ(save("s2b"), Status::kOk) << why;
+  EXPECT_EQ(save("s3"), Status::kOk) << why;
+
+  for (const char* seen : {"s1", "s2", "s2b", "s3"}) {
+    EXPECT_EQ(save(seen), Status::kBadSchema) << seen;
+  }
+  // Without a pointer there is no telling, and nothing is written over.
+  std::remove((root + "/latest").c_str());
+  EXPECT_EQ(save("s3"), Status::kBadSchema);
+  // Nor is a manifest that cannot be read, or that names another.
+  WriteText(root + "/latest", pointer);
+  WriteText(root + "/s3/manifest.json", "{}");
+  EXPECT_EQ(save("s3"), Status::kBadSchema);
+  WriteText(root + "/s3/manifest.json", ReadText(root + "/s2b/manifest.json"));
+  EXPECT_EQ(save("s3"), Status::kBadSchema);
 }
 
 TEST(CheckpointStore, NumbersGoUpEvenWhenStepsGoBack) {
