@@ -407,6 +407,19 @@ constexpr ElementType ElementOf() {
 template <class T>
 constexpr bool kIsElement = std::is_arithmetic_v<T> && sizeof(T) <= 8;
 
+// A container's value_type, or a type with no shape for anything else, so that
+// a type abm-io does not know is refused in abm-io's words and not with an
+// error about value_type.
+struct NoValueType {};
+template <class M, class = void>
+struct ValueTypeOf {
+  using type = NoValueType;
+};
+template <class M>
+struct ValueTypeOf<M, std::void_t<typename M::value_type>> {
+  using type = typename M::value_type;
+};
+
 template <class T>
 struct Unpointer {
   using type = void;
@@ -519,30 +532,27 @@ constexpr bool IsDeclaredScalar() {
 template <class M>
 FieldDescription ShapeOfContainer() {
   FieldDescription d;
-  if constexpr (IsStdArray<M>::value && kIsElement<typename M::value_type>) {
+  using Value = typename ValueTypeOf<M>::type;
+  if constexpr (IsStdArray<M>::value && kIsElement<Value>) {
     d.kind = Kind::kArray;
-    d.element = ElementOf<typename M::value_type>();
+    d.element = ElementOf<Value>();
     d.count = static_cast<uint32_t>(std::tuple_size_v<M>);
-  } else if constexpr (IsStdVector<M>::value &&
-                       kIsElement<typename M::value_type>) {
+  } else if constexpr (IsStdVector<M>::value && kIsElement<Value>) {
     d.kind = Kind::kVector;
-    d.element = ElementOf<typename M::value_type>();
+    d.element = ElementOf<Value>();
     d.count = 0;
-  } else if constexpr (IsStdVector<M>::value &&
-                       IsDeclaredScalar<typename M::value_type>()) {
+  } else if constexpr (IsStdVector<M>::value && IsDeclaredScalar<Value>()) {
     // Such as a list of pointers to agents: their identifiers.
-    using E = typename M::value_type;
     d.kind = Kind::kVector;
-    d.element = IsFieldReference<E>::value
+    d.element = IsFieldReference<Value>::value
                     ? ElementType::kAgentId
-                    : ElementOf<typename FieldTraits<E>::Element>();
+                    : ElementOf<typename FieldTraits<Value>::Element>();
     d.count = 0;
   } else if constexpr (IsStdVector<M>::value &&
-                       IsDescribed<typename Unpointer<
-                           typename M::value_type>::type>::value) {
+                       IsDescribed<typename Unpointer<Value>::type>::value) {
     d.kind = Kind::kPolymorphicList;
     d.count = 0;
-    d.record_type = IdOf<typename Unpointer<typename M::value_type>::type>();
+    d.record_type = IdOf<typename Unpointer<Value>::type>();
   } else if constexpr (IsStdMap<M>::value) {
     d = ShapeOfMap<M>();
   } else {

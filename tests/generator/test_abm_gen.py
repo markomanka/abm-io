@@ -114,6 +114,23 @@ class Errors(unittest.TestCase):
         gen.apply_side_file({"bdm::X": {"foo_": {"omit": True}, "uid_": {"omit": True}}})
         gen.check()
 
+    def test_const_members_are_refused_by_name_unless_omitted(self):
+        path = header("namespace bdm {\nusing Fixed = const double;\nclass X : public Agent {\n"
+                      "  BDM_AGENT_HEADER(X, Agent, 1);\n  const double a_ = 1;\n"
+                      "  Fixed b_ = 1;\n  const int c_[2] = {1, 2};\n"
+                      "  const X* other_;\n  static const int kN = 3;\n"
+                      "  const int cache_ = 0;  //!\n};\n}\n")
+        gen = generator()
+        gen.parse(path)
+        with self.assertRaises(abm_gen.GeneratorError) as e:
+            gen.check()
+        said = str(e.exception).splitlines()
+        self.assertEqual([s.split(" ")[0] for s in said],
+                         ["bdm::X::a_", "bdm::X::b_", "bdm::X::c_"])
+        self.assertIn("is const, so a checkpoint cannot be read back into it", said[0])
+        gen.apply_side_file({"bdm::X": {f: {"omit": True} for f in "abc"}})
+        gen.check()
+
     def test_omitted_fields_are_left_out(self):
         self.gen.apply_side_file({"bdm::Cell": {"volume": {"omit": True}}})
         cell = next(t for t in self.gen.types.values() if t.name == "bdm::Cell")

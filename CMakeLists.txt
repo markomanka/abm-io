@@ -150,6 +150,15 @@ if(ABMIO_BUILD_TESTS)
   target_link_libraries(abmio_tests PRIVATE abmio GTest::gtest_main abmio_flags)
   gtest_discover_tests(abmio_tests DISCOVERY_TIMEOUT 120 PROPERTIES LABELS unit)
   target_sources(abmio_tests PRIVATE tests/h5lz4_codec_test.cc)
+  # A member type abm-io does not know is refused in abm-io's words, and not first
+  # with an error from inside its headers. Built only by the test, which must fail to.
+  add_library(abmio_no_shape OBJECT EXCLUDE_FROM_ALL tests/no_shape.cc)
+  target_link_libraries(abmio_no_shape PRIVATE abmio)
+  add_test(NAME schema.unknown_type_is_named
+           COMMAND ${CMAKE_COMMAND} --build ${CMAKE_CURRENT_BINARY_DIR} --config $<CONFIG> --target abmio_no_shape)
+  set_tests_properties(schema.unknown_type_is_named PROPERTIES LABELS unit TIMEOUT 300 RUN_SERIAL TRUE
+                       PASS_REGULAR_EXPRESSION "abm-io cannot describe this member type"
+                       FAIL_REGULAR_EXPRESSION "value_type")
   if(ABMIO_HDF5)
     add_executable(abmio_hdf5_tests tests/h5lz4_test.cc tests/h5binding_test.cc tests/h5store_test.cc
                                     tests/checkpoint_writer_test.cc tests/checkpoint_reader_test.cc
