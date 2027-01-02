@@ -45,7 +45,7 @@ struct FieldTraits<bdm::AgentPointer<T>> {
   }
 };
 
-template <class T, std::size_t N>
+template <class T, uint16_t N>
 struct FieldTraits<bdm::InlineVector<T*, N>> {
   static constexpr Kind kKind = Kind::kPolymorphicList;
   using Element = T;

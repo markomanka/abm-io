@@ -7,6 +7,11 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- **Corrected: descriptions of BioDynaMo's classes did not compile with GCC**, in 0.4.0 to 0.5.1. `abmio/biodynamo.h` declared `InlineVector<T*, N>` with
+  `std::size_t N` where BioDynaMo has `uint16_t`; Clang accepts that and GCC does not. Found by the BioDynaMo fork. CI compiled them with Clang only,
+  and the miniature BioDynaMo in the tests had the same mistake on both sides; CI now uses GCC 14 and 15 too.
+- `abmio/biodynamo.h` also declares `ScalarField*`, `VectorField*` and `Continuum*`, as it does `DiffusionGrid*`.
+- `abm-gen` is now tested with libclang 23 as well as 18 (`docs/GENERATOR.md`, *Running it*).
 - **Another folder when a checkpoint cannot be saved** (`abmio/save.h`; `docs/SAVE-FAILURES.md`, decisions 8 to 10). A simulator gives
   `CheckpointSaver` a list of folders, a hook that may ask the user when all of them have failed, and a function for messages. A save that fails in
   one folder is made again in the next, and the numbers go on from one folder to another. Every folder is checked when the run starts; one that

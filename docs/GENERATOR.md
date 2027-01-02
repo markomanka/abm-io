@@ -94,6 +94,7 @@ BioDynaMo they are in `abmio/biodynamo.h`, installed with abm-io and included af
 | `AgentPointer<T>` | a reference to an agent, as the identifier of the agent it points to; null as the null identifier |
 | `InlineVector<Behavior*, N>` | a polymorphic list of behaviours, with `Size`, `At` and `Append` |
 | `DiffusionGrid*` | a 32-bit integer, the grid's continuum identifier; null as -1. Not a reference: grids are not agents |
+| `ScalarField*`, `VectorField*`, `Continuum*` | the same, for a continuum that need not be a grid, such as a formula. What the continuum holds, a clock of its own for instance, is not stored with the pointer, and has to be restored by whoever makes it |
 | `boost::numeric::ublas::vector<T>` | a variable number of elements, with `Size`, `At` and `Resize` (with `USE_BOOST`) |
 
 A `std::vector` of such a scalar, as `NeuronSoma::daughters_` (`std::vector<AgentPointer<NeuriteElement>>`)
@@ -102,8 +103,8 @@ identifiers.
 
 A declared scalar is read and written either through `At`, or through `Load` and `Store` when it is stored
 converted, as references and the grid pointer are. Two of BioDynaMo's look objects up on `Store`: an
-`AgentPointer` in BioDynaMo's direct mode resolves its agent, and a `DiffusionGrid*` its grid, both through
-the active simulation, so on restore the agents and grids they name must exist first, the grids under the
+`AgentPointer` in BioDynaMo's direct mode resolves its agent, and a `DiffusionGrid*` or another pointer to a continuum
+its continuum, both through the active simulation, so on restore what they name must exist first, the continua under the
 identifiers they had when written. Both look up only when the stored value differs from the member's, so
 writing a checkpoint looks nothing up. Ordering the restore is the fork's runtime glue (decision 15).
 
@@ -200,6 +201,16 @@ On headers that reach the compiler's intrinsics, as BioDynaMo's `RegulatoryNetwo
 `--cxx` must be a Clang of libclang's major version (18 with the pinned package): GCC's intrinsic headers
 define functions that Clang treats as built in, and do not parse. The miniature BioDynaMo in
 `tests/generator` parses with either compiler.
+
+**Which libclang.** 18 is what `requirements.txt` pins, since it is the newest in the `libclang` package on PyPI; it is not a limit.
+On 2 January 2027, with conda-forge's `python-clang` and the Clang of the same version, 19, 20, 21, 22 and 23 gave the same
+output as 18 on BioDynaMo's classes, to the byte, with GCC 15.3's C++ library. CI runs 18 and 23. So:
+
+- **Where the project is built with Clang**, as on macOS, install `python-clang` of that Clang's major version, and there is one compiler.
+- **Where it is built with GCC**, `abm-gen` needs a Clang beside it, for that Clang's own headers only: `CXX` in the build step, or
+  `--cxx`, names it, and nothing of the project is compiled with it. Tried the same day: GCC's list of include directories, with Clang's
+  own headers in the place of GCC's intrinsic ones, gives the same output too. `abm-gen` could do this by itself and need those headers and no compiler;
+  not built.
 
 ## BioDynaMo's own classes
 
@@ -317,7 +328,7 @@ output later shares the VTKHDF writing planned for abm-io 0.7.0 is the exporter'
   regenerates the output.
 - **On BioDynaMo's headers, in abm-io's CI (issue #10):** the job "abm-gen on BioDynaMo's classes" of the
   Conda workflow fetches the fork's `src/` at the pinned commit, takes the headers of BioDynaMo's current
-  dependencies and Clang 18 from conda-forge, and runs `abmio_biodynamo_descriptions` on a target standing
+  dependencies and a Clang from conda-forge, and runs `abmio_biodynamo_descriptions` on a target standing
   in for one of `bdm_add_executable`'s (`tests/generator/biodynamo/CMakeLists.txt`). It compares the
   output with `tests/generator/biodynamo/expected.txt`, and compiles it against the fork's headers, linking
   nothing (`tests/generator/biodynamo/compile_check.cc`), once with the fork's declaration of
