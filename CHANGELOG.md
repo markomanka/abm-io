@@ -7,6 +7,8 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- `abm-gen` warns when it leaves out a member marked `//!` of a class that has its own `Streamer`, since the class may store it all the same. Found by
+  the BioDynaMo fork in `bdm::StatelessBehavior`, whose function is to be stored by name (#87). Descriptions are unchanged.
 - `environment.yml` takes HDF5 without MPI. Conda may otherwise pick the build with Open MPI, with which abm-io could not be configured with
   HighFive, nor linked against an old C library. Reported by the BioDynaMo fork.
 - **Another folder when a checkpoint cannot be saved** (`abmio/save.h`; `docs/SAVE-FAILURES.md`, decisions 8 to 10). A simulator gives

@@ -218,7 +218,8 @@ output as 18 on BioDynaMo's classes, to the byte, with GCC 15.3's C++ library. C
 fork's headers alone, through `abmio_biodynamo_descriptions` (`scripts/abm-gen-biodynamo.sh`, at the
 commit in `tests/generator/biodynamo/FORK_COMMIT`). The output, checked by hand against the headers, is
 `tests/generator/biodynamo/expected.txt`. Most members have a shape already, given the adapter's types
-above. Seven do not, and an eighth needs a check; how each is handled was decided on 22 November 2026:
+above. Seven do not, and an eighth needs a check; how each is handled was decided on 22 November 2026. A ninth was found by the fork on
+2 January 2027, and is the last row:
 
 | Member | What it is | Handled by |
 | --- | --- | --- |
@@ -228,6 +229,17 @@ above. Seven do not, and an eighth needs a check; how each is handled was decide
 | `RegulatoryNetwork::current_species_`, `previous_species_` | Boost uBLAS vectors | the adapter's `FieldTraits`, as variable-size arrays (`abmio/biodynamo.h`); see below |
 | `NeuronSoma::daughters_coord_` | `std::unordered_map<AgentUid, Real3>` | a map in the library (#86): keys and values with offsets, sorted by key so that files stay identical in bytes; the soma only looks entries up, so the order does not matter on restore. Its key and value need nothing beyond the adapter's types above |
 | `Agent::box_idx_` | the agent's box in the process's grid | to be checked: every environment update sets it from the position, so it is probably transient, and it must never travel to another process |
+| `StatelessBehavior::fptr_` | the behaviour itself, as a pointer to a function | marked `//!`, and so left out without a word until the warning below existed, although the class's own `Streamer` stores it, as an address, which is good only in a process whose code is loaded at the same place. To be stored by name, as the model's equations are (#87). Until then **a restored `StatelessBehavior` does nothing, and says nothing**: its pointer is null, and `Run` returns |
+
+**First restore in the fork, reported by it on 2 January 2027** (Linux, GCC 15.3, abm-io at `d24168e`): the agents of a small simulation, with all six
+behaviours and a neuron, came back equal in every described field, bit for bit. That a restored run then goes on exactly like an uninterrupted
+one is still to be shown (#19).
+
+**A warning where `//!` may not mean transient.** `//!` keeps a member out of BioDynaMo's generated input and output, but a class with a
+`Streamer` of its own can store it all the same. `abm-gen` leaves such members out as before, and warns, naming the class, the `Streamer`
+and the members. `omit: true` in the side file, for a member marked `//!`, says that this is known, and the warning stops; nothing else can be set for
+one. It sees a `Streamer` written in a header it reads, in the class or outside it, and not one that is only in a source file. Of
+BioDynaMo's twelve types `StatelessBehavior` alone has one, at the fork's `fc34034`.
 
 **An ODE network restores exactly.** BioDynaMo's current backup, as of the fork at `73d53c6` (21 November
 2026), does not save `RegulatoryNetwork`'s two species vectors or its solver choice: they sit in a block of
