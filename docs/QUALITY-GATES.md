@@ -58,6 +58,21 @@ repository have one, gets macOS 26 by hand. A daily run at an off-peak minute le
 result when one run is lost. Should hosted capacity stay short, a paid larger macOS runner or a Mac someone
 provides would take the scheduled and by-hand runs, never pull requests.
 
+### HDF5 from conda-forge, with and without MPI
+
+conda-forge builds HDF5 three times, and a plain `hdf5` lets the solver choose. Reported by the BioDynaMo fork, and tried on 2 January 2027 on
+Linux, with HDF5 2.3.1, GCC 15.3 and HighFive 3.3.0:
+
+| Build of HDF5 | abm-io with HighFive | abm-io without HighFive |
+| --- | --- | --- |
+| without MPI (`nompi_*`) | builds, tests pass | (not tried apart) |
+| with MPICH | builds, tests pass | (not tried apart) |
+| with Open MPI, C library 2.39 | CMake stops in HighFive's own package | builds, tests pass |
+| with Open MPI, C library 2.17 (`sysroot_linux-64=2.17`) | not tried | programs do not link: `libfabric` needs `getrandom@GLIBC_2.25` |
+
+So `environment.yml` takes the one without MPI, as the fork does. abm-io uses nothing of HDF5's MPI part, and MPI itself may be installed beside it. All the builds
+that were looked at are thread-safe. The `conda.yml` jobs on Linux had been given the one with MPICH until then, and no longer test it.
+
 ### When no Mac is free
 
 GitHub gives up on a job after about fifteen minutes without a machine: it is cancelled before its first step,

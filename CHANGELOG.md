@@ -7,6 +7,8 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- `environment.yml` takes HDF5 without MPI. Conda may otherwise pick the build with Open MPI, with which abm-io could not be configured with
+  HighFive, nor linked against an old C library. Reported by the BioDynaMo fork.
 - **Corrected: descriptions of BioDynaMo's classes did not compile with GCC**, in 0.4.0 to 0.5.1. `abmio/biodynamo.h` declared `InlineVector<T*, N>` with
   `std::size_t N` where BioDynaMo has `uint16_t`; Clang accepts that and GCC does not. Found by the BioDynaMo fork. CI compiled them with Clang only,
   and the miniature BioDynaMo in the tests had the same mistake on both sides; CI now uses GCC 14 and 15 too.
