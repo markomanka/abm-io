@@ -71,6 +71,8 @@ The macro names are configuration: another simulator names its own.
   they are never stored or sent, and some of them, such as `Spinlock`, could not be described anyway. The
   parser does not always attach trailing comments to declarations, so `abm-gen` reads the marker from the
   source line.
+- A **`const` member**, or an array of `const` elements, is refused by name unless the side file omits it: a checkpoint could not be read back
+  into it. A member marked `//!` may be `const`.
 - **Roles** default to all three (*checkpoint*, *exchange*, *export*). A side file can narrow them per field.
 - A member whose type is an **enumeration**, directly or through an alias, is stored as its underlying
   integer; its enumerators are recorded with the field and checked on resume (INTEGRATION.md). A member of an

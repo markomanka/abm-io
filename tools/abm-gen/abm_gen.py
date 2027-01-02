@@ -124,6 +124,14 @@ def qualified_name(cursor):
     return "::".join(reversed(parts))
 
 
+def is_const(member_type):
+    """Whether a member of this type cannot be assigned: const itself, or an array of const."""
+    t = member_type.get_canonical()
+    while t.kind == ci.TypeKind.CONSTANTARRAY and not t.is_const_qualified():
+        t = t.element_type  # libclang may put the const on the array or on its elements
+    return t.is_const_qualified()
+
+
 def macro_arguments(cursor):
     """The arguments of a macro use, as written."""
     tokens = [t.spelling for t in cursor.get_tokens()]
@@ -284,6 +292,10 @@ class Generator:
                 t.transient.append(c.spelling)
                 continue  # transient: never stored or sent
             enum, problem = self._enumeration(c, name)
+            if not problem and is_const(c.type):
+                problem = (f"{name}::{c.spelling} is const, so a checkpoint cannot be read back "
+                           "into it; make it not const, or omit it in the side file if every "
+                           "constructor gives it the same value")
             t.members.append(Member(self._field_name(c.spelling), c.spelling,
                                     enum=enum, problem=problem))
         self.types[name] = t

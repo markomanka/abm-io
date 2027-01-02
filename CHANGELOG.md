@@ -7,6 +7,9 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- Two refusals that now say what is wrong, suggested by the BioDynaMo fork after describing its demos. A member of a type abm-io does not know
+  stops with "abm-io cannot describe this member type" alone, and no longer with an error about `value_type`. `abm-gen` refuses a `const` member by
+  name, unless the side file omits it; until now the sign was a failed conversion while compiling the read.
 - `abm-gen` warns when it leaves out a member marked `//!` of a class that has its own `Streamer`, since the class may store it all the same. Found by
   the BioDynaMo fork in `bdm::StatelessBehavior`, whose function is to be stored by name (#87). Descriptions are unchanged.
 - `environment.yml` takes HDF5 without MPI. Conda may otherwise pick the build with Open MPI, with which abm-io could not be configured with
