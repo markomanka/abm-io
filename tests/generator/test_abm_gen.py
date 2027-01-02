@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests of abm-gen on the miniature BioDynaMo in this folder."""
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -260,6 +262,72 @@ class BuildStep(unittest.TestCase):
         with self.assertRaises(abm_gen.GeneratorError) as e:
             abm_gen.merge_side_files([a, b])
         self.assertIn(f"side files {a} and {b} both set bdm::Cell.volume", str(e.exception))
+
+    def test_a_streamer_that_may_store_a_transient_member_gives_a_warning(self):
+        # BioDynaMo's macro declares a Streamer in every class, and one says nothing. The class
+        # writes its own outside, as bdm::StatelessBehavior does, or inside.
+        text = """
+struct TBuffer;
+#define DECLARES void Streamer(TBuffer&)
+namespace m {
+class Plain : public bdm::Behavior {
+  BDM_BEHAVIOR_HEADER(Plain, bdm::Behavior, 1);
+  DECLARES;
+  void (*f_)();  //!
+};
+class Outside : public bdm::Behavior {
+  BDM_BEHAVIOR_HEADER(Outside, bdm::Behavior, 1);
+  DECLARES;
+  void (*f_)();  //!
+  int cache_ = 0;  //!
+  double x_ = 0;
+};
+inline void Outside::Streamer(TBuffer&) { x_ = 1; }
+class Inside : public bdm::Behavior {
+  BDM_BEHAVIOR_HEADER(Inside, bdm::Behavior, 1);
+  void Streamer(TBuffer&);
+  int g_ = 0;  //!
+};
+class Whole : public bdm::Behavior {
+  BDM_BEHAVIOR_HEADER(Whole, bdm::Behavior, 1);
+  void Streamer(TBuffer&) {}
+  double y_ = 0;
+};
+}  // namespace m
+"""
+        gen = generator()
+        gen.parse(header(text))
+        said = gen.warnings()
+        self.assertEqual(len(said), 2, said)
+        self.assertRegex(said[0], r"^m::Outside has its own Streamer \(case\.h:\d+\).* f_, cache_,")
+        self.assertRegex(said[1], r"^m::Inside .* g_,")
+        self.assertNotIn("&m::Outside::f_", gen.render([], []))
+
+        # Acknowledged in the side file, by either name; nothing else may be said of them.
+        with self.assertRaisesRegex(abm_gen.GeneratorError, "only omit: true"):
+            gen.apply_side_file({"m::Outside": {"f": {"unit": "um"}}})
+        gen.apply_side_file({"m::Outside": {"f": {"omit": True}}, "m::Inside": {"g_": {"omit": True}}})
+        said = gen.warnings()
+        self.assertEqual(len(said), 1, said)
+        self.assertIn(" cache_,", said[0])
+        gen.apply_side_file({"m::Outside": {"cache": {"omit": True}}})
+        self.assertEqual(gen.warnings(), [])
+
+    def test_a_warning_does_not_stop_the_generator(self):
+        path = header("""
+struct TBuffer;
+struct S : bdm::Behavior {
+  BDM_BEHAVIOR_HEADER(S, bdm::Behavior, 1);
+  void Streamer(TBuffer&);
+  int g_ = 0;  //!
+};
+""")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc, text = generate([path])
+        self.assertEqual(rc, 0)
+        self.assertIn("abm-gen: warning: S has its own Streamer", err.getvalue())
+        self.assertIn("struct TypeTraits<S>", text)
 
     def test_the_depfile_names_every_header_read_and_the_side_file(self):
         out = os.path.join(tempfile.mkdtemp(), "a dir", "generated.h")

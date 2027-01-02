@@ -60,6 +60,8 @@ class Type:
     members: list = field(default_factory=list)
     behavior: bool = False  # marked with the behaviour macro
     abstract: bool = False  # has a pure virtual function, so cannot be made
+    transient: list = field(default_factory=list)  # members marked //!, by C++ name
+    streamer: str = ""      # where its own Streamer is, as "file:line", if it has one
 
 
 def system_include_dirs(cxx):
@@ -155,6 +157,7 @@ class Generator:
         self.order = []     # qualified names, in discovery order
         self.lines = {}     # file -> source lines
         self.marks = {}     # class USR -> macro arguments
+        self.streamers = {}  # class USR -> where a Streamer written by hand is
         self.enums = {}     # qualified enumeration name -> [(enumerator, value)]
         self.read = set()   # every file the parser read, for the build's dependencies
 
@@ -210,10 +213,15 @@ class Generator:
                 if kind(c) == ci.CursorKind.MACRO_INSTANTIATION and c.spelling in self.macros
                 and c.location.file]
         files = {f for f, _, _, _ in uses} | {path}
-        defs = [c for c in tu.cursor.walk_preorder()
-                if kind(c) in (ci.CursorKind.CLASS_DECL, ci.CursorKind.STRUCT_DECL,
-                              ci.CursorKind.CLASS_TEMPLATE)
-                and c.location.file and os.path.realpath(c.location.file.name) in files]
+        defs = []
+        for c in tu.cursor.walk_preorder():
+            k = kind(c)
+            if k in (ci.CursorKind.CLASS_DECL, ci.CursorKind.STRUCT_DECL,
+                     ci.CursorKind.CLASS_TEMPLATE):
+                if c.location.file and os.path.realpath(c.location.file.name) in files:
+                    defs.append(c)
+            elif k == ci.CursorKind.CXX_METHOD and c.spelling == "Streamer":
+                self._streamer(c, files)
         marked = []
         for f, offset, args, macro in uses:
             inner = [c for c in defs if os.path.realpath(c.location.file.name) == f
@@ -234,6 +242,15 @@ class Generator:
                 marked.append(cls)
         for cls in marked:
             self._add(cls)
+
+    def _streamer(self, method, files):
+        """Notes a Streamer written by hand. BioDynaMo's macros declare one in every class; that
+        one is on the macro's line, where the word does not appear."""
+        where = method.location
+        if (where.file and os.path.realpath(where.file.name) in files
+                and "Streamer" in self._source_line(where.file.name, where.line)):
+            self.streamers[method.semantic_parent.get_usr()] = (
+                f"{os.path.basename(where.file.name)}:{where.line}")
 
     def _add(self, cls):
         """Describes a class after its base classes; unmarked classes are roots."""
@@ -256,13 +273,15 @@ class Generator:
             raise GeneratorError(f"{name}: the macro names base {written_base}, "
                                  "but the class has no base class")
         t = Type(name, base, version, behavior=macro == self.behavior_macro,
-                 abstract=cls.is_abstract_record())
+                 abstract=cls.is_abstract_record(),
+                 streamer=self.streamers.get(cls.get_usr(), ""))
         filename = cls.location.file.name
         for c in cls.get_children():
             if kind(c) != ci.CursorKind.FIELD_DECL:
                 continue
             line = self._source_line(filename, c.location.line)
             if "//!" in line[c.location.column - 1:]:
+                t.transient.append(c.spelling)
                 continue  # transient: never stored or sent
             enum, problem = self._enumeration(c, name)
             t.members.append(Member(self._field_name(c.spelling), c.spelling,
@@ -277,9 +296,18 @@ class Generator:
             # By field name or by C++ member name; the member name wins where they differ.
             members = {m.field: m for m in self.types[type_name].members}
             members.update({m.member: m for m in self.types[type_name].members})
+            transient = self.types[type_name].transient
             named = {}  # id of each member set so far -> the name it was set by
             for field_name, props in (fields or {}).items():
                 if field_name not in members:
+                    known = [m for m in transient if field_name in (m, self._field_name(m))]
+                    if known:
+                        # Left out already; saying so answers the warning of warnings().
+                        if props != {"omit": True}:
+                            raise GeneratorError(f"side file: {type_name}.{field_name} is marked "
+                                                 "//! and left out; it takes only omit: true")
+                        transient.remove(known[0])
+                        continue
                     raise GeneratorError(f"side file: {type_name} has no field {field_name}")
                 if id(members[field_name]) in named:
                     raise GeneratorError(f"side file: {type_name}.{members[field_name].field} "
@@ -335,6 +363,15 @@ class Generator:
                 current = self.types.get(current.base)
         if problems:
             raise GeneratorError("\n".join(problems))
+
+    def warnings(self):
+        """Members left out because of //! that their class may store by other means. Its own
+        Streamer can write them, as that of bdm::StatelessBehavior does, and then //! does not
+        mean that they can be lost."""
+        return [f"{t.name} has its own Streamer ({t.streamer}), which may store "
+                f"{', '.join(t.transient)}, marked //! and left out of the description; if "
+                "nothing is lost, or it is restored otherwise, say omit: true in the side file"
+                for t in self.types.values() if t.streamer and t.transient]
 
     def ordered(self):
         """Base types before the types derived from them, otherwise in discovery order."""
@@ -487,6 +524,8 @@ def main(argv=None):
     except GeneratorError as e:
         print(f"abm-gen: {e}", file=sys.stderr)
         return 1
+    for w in gen.warnings():
+        print(f"abm-gen: warning: {w}", file=sys.stderr)
     text = gen.render([os.path.basename(h) for h in a.headers],
                       a.include if a.include is not None else [os.path.basename(h) for h in a.headers])
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)

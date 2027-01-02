@@ -4,6 +4,9 @@
 # and the model registers its functions by name before restoring (docs/GENERATOR.md).
 bdm::GeneRegulation:
   first_derivatives: {omit: true}
+# Marked //! in the header, but written by the class's own Streamer, as an address.
+bdm::StatelessBehavior:
+  fptr: {omit: true}
 bdm::RegulatoryNetwork:
   rhs: {omit: true}
   jacob: {omit: true}
