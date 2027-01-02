@@ -78,8 +78,25 @@ jobs:
   # abm-gen on the BioDynaMo fork's own classes, from its headers alone (issue #10,
   # docs/GENERATOR.md, "BioDynaMo's own classes"). Text only, so Linux is enough.
   generator-biodynamo:
-    name: abm-gen on BioDynaMo's classes
+    name: ${{ matrix.name }}
     if: github.event_name != 'schedule' && !inputs.newest_macos
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # libclang as requirements.txt pins it, and the GCC 14 that comes with this Clang.
+          - name: abm-gen on BioDynaMo's classes
+            environment: abm-gen-biodynamo
+            packages: >-
+              clangxx=18.1.8 libstdcxx-devel_linux-64=14.4.0 libgcc-devel_linux-64=14.4.0
+            pip: true
+          # What the fork's environment has: GCC 15, and the libclang conda-forge has now.
+          - name: abm-gen on BioDynaMo's classes (GCC 15, libclang 23)
+            environment: abm-gen-biodynamo-newer
+            packages: >-
+              clangxx=23.1.7 python-clang=23.1.7 pyyaml=6.0.5 gxx_linux-64=15.3.0
+              libstdcxx-devel_linux-64=15.3.0 libgcc-devel_linux-64=15.3.0
+            pip: false
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -89,19 +106,19 @@ jobs:
         with:
           persist-credentials: false
       # BioDynaMo's current dependencies' headers, and a Clang of libclang's major version with
-      # GCC 14's C++ library and the rest of that GCC, at the same version (GCC 16's
-      # library uses built-ins Clang 18 lacks in C++20), and the
+      # a GCC's C++ library and the rest of that GCC, at the same version (14 for Clang 18: GCC
+      # 16's library uses built-ins it lacks in C++20), and the
       # sysroot's C library, all pinned: libclang searches only what this Clang lists.
       - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
         with:
-          environment-name: abm-gen-biodynamo
+          environment-name: ${{ matrix.environment }}
           create-args: >-
-            root_base=6.40.04 libboost-headers=1.92.0 clangxx=18.1.8
-            libstdcxx-devel_linux-64=14.4.0 libgcc-devel_linux-64=14.4.0
-            sysroot_linux-64=2.17 python=3.12
+            root_base=6.40.04 libboost-headers=1.92.0
+            sysroot_linux-64=2.17 python=3.12 ${{ matrix.packages }}
           init-shell: bash
           cache-environment: true
       - name: Python packages for abm-gen (pinned by hash)
+        if: matrix.pip
         run: python -m pip install --require-hashes -r tools/abm-gen/requirements.txt
       - name: The fork's headers at the pinned commit (no build)
         run: |
@@ -111,5 +128,5 @@ jobs:
           git sparse-checkout set src third_party/cpptoml
           git fetch -q --depth 1 --filter=blob:none origin "$(cat "$GITHUB_WORKSPACE/tests/generator/biodynamo/FORK_COMMIT")"
           git checkout -q FETCH_HEAD
-      - name: Generate, compare with the expected output, and compile against the fork's headers
+      - name: Generate, compare with the expected output, and compile against the fork's headers, with Clang and GCC
         run: scripts/abm-gen-biodynamo.sh "$RUNNER_TEMP/biodynamo"

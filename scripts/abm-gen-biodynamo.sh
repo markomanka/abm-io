@@ -3,7 +3,8 @@
 # Runs abm-gen on BioDynaMo's own agent and behaviour classes (issue #10) through the
 # build step the fork calls (abmio_biodynamo_descriptions, cmake/abmioGenerate.cmake),
 # compares the result with tests/generator/biodynamo/expected.txt, checked by hand, and
-# compiles it against the fork's headers (tests/generator/biodynamo/compile_check.cc).
+# compiles it against the fork's headers (tests/generator/biodynamo/compile_check.cc),
+# with Clang and with GCC: $CHECK_GCC, or the environment's, or the system's.
 #
 #   scripts/abm-gen-biodynamo.sh BDM_DIR [OUT]
 #
@@ -78,6 +79,25 @@ for order in fork schema; do
     echo "abm-gen-biodynamo: the output compiles against the fork's headers (check_$order)"
   else
     echo "abm-gen-biodynamo: the output does not compile against the fork's headers (check_$order, above)" >&2
+    exit 1
+  fi
+done
+# And with GCC, which the fork builds with on Linux. Clang and GCC do not match
+# template arguments alike: on 2 January 2027 a declaration that Clang accepted, here and
+# in the fork, turned out never to have compiled with GCC (abmio/biodynamo.h, InlineVector).
+gcc="${CHECK_GCC:-$(command -v x86_64-conda-linux-gnu-g++ || command -v g++ || true)}"
+if [ -z "$gcc" ] || "$gcc" --version | grep -qi clang; then
+  echo "abm-gen-biodynamo: no GCC to compile the output with; set CHECK_GCC" >&2
+  exit 1
+fi
+for order in "" -DABMIO_SCHEMA_FIRST; do
+  # The definitions of bdm_like, in tests/generator/biodynamo/CMakeLists.txt.
+  if "$gcc" -std=c++20 -fsyntax-only ${order:+"$order"} -DUSE_BOOST -DUSE_DICT -DLINUX -DBDM_REALT=double \
+       -I"$here/include" -I"$bdm/src" -I"$bdm/third_party" -I"$(dirname "$out")" \
+       -isystem "$CONDA_PREFIX/include" "$dir/compile_check.cc"; then
+    echo "abm-gen-biodynamo: the output compiles with GCC $("$gcc" -dumpfullversion) $order"
+  else
+    echo "abm-gen-biodynamo: the output does not compile with GCC $("$gcc" -dumpfullversion) $order (above)" >&2
     exit 1
   fi
 done

@@ -12,10 +12,11 @@
 // Two of these declarations look objects up when they are written back:
 //  - AgentPointer<T>, in BioDynaMo's direct mode, resolves the agent through
 //    the active simulation, so the agents it names must exist first;
-//  - DiffusionGrid*, stored as the grid's continuum identifier, resolves the
-//    grid through the active simulation's resource manager, so the grids must
-//    exist first, under the identifiers they had when written.
-// Both look up only when the stored value differs from the member's, so that
+//  - DiffusionGrid*, ScalarField*, VectorField* and Continuum*, stored as the
+//    continuum's identifier, resolve it through the active simulation's
+//    resource manager, so the continua must exist first, under the identifiers
+//    they had when written. What a continuum holds is not stored with them.
+// They look up only when the stored value differs from the member's, so that
 // writing a checkpoint, which calls Store(m, Load(m)), looks nothing up.
 #pragma once
 
@@ -27,9 +28,11 @@
 #include "core/agent/agent_uid.h"
 #include "core/container/inline_vector.h"
 #include "core/container/math_array.h"
+#include "core/diffusion/continuum_interface.h"
 #include "core/diffusion/diffusion_grid.h"
 #include "core/resource_manager.h"
 #include "core/simulation.h"
+#include "core/util/log.h"
 #ifdef USE_BOOST
 #include <boost/numeric/ublas/vector.hpp>
 #endif
@@ -81,8 +84,9 @@ struct FieldTraits<bdm::AgentPointer<T>> {
 };
 
 // An agent's behaviours: a list of objects of the described types deriving
-// from bdm::Behavior, which the agent owns.
-template <class T, std::size_t N>
+// from bdm::Behavior, which the agent owns. N has the type BioDynaMo gives it:
+// with another, Clang finds this specialisation and GCC does not.
+template <class T, uint16_t N>
 struct FieldTraits<bdm::InlineVector<T*, N>> {
   static constexpr Kind kKind = Kind::kPolymorphicList;
   using Element = T;
@@ -114,6 +118,48 @@ struct FieldTraits<bdm::DiffusionGrid*> {
                      ->GetDiffusionGrid(static_cast<std::size_t>(id));
   }
 };
+
+// The other continua a behaviour may act on, by the same identifiers: the base
+// classes of BioDynaMo's interface, since a model's own continuum is reached
+// through one of them. An identifier that names a continuum of another class
+// gives null, with an error in BioDynaMo's log, as GetDiffusionGrid does.
+namespace biodynamo {
+template <class C>
+struct ContinuumPointer {
+  static constexpr Kind kKind = Kind::kScalar;
+  using Element = int32_t;
+  static int32_t Load(C* const& c) {
+    return c != nullptr ? static_cast<int32_t>(c->GetContinuumId()) : -1;
+  }
+  static void Store(C*& c, int32_t id) {
+    if (Load(c) == id) {
+      return;
+    }
+    c = nullptr;
+    if (id < 0) {
+      return;
+    }
+    bdm::Continuum* found =
+        bdm::Simulation::GetActive()->GetResourceManager()->GetContinuum(
+            static_cast<std::size_t>(id));
+    c = dynamic_cast<C*>(found);
+    if (found != nullptr && c == nullptr) {
+      bdm::Log::Error("abmio::FieldTraits", "The continuum with identifier ",
+                      id, " is not of the class of the member restored.");
+    }
+  }
+};
+}  // namespace biodynamo
+
+template <>
+struct FieldTraits<bdm::ScalarField*>
+    : biodynamo::ContinuumPointer<bdm::ScalarField> {};
+template <>
+struct FieldTraits<bdm::VectorField*>
+    : biodynamo::ContinuumPointer<bdm::VectorField> {};
+template <>
+struct FieldTraits<bdm::Continuum*>
+    : biodynamo::ContinuumPointer<bdm::Continuum> {};
 
 #ifdef USE_BOOST
 // The species of RegulatoryNetwork: a variable number of elements.
