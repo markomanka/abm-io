@@ -371,7 +371,7 @@ TEST_F(Save, ADamagedPointerIsRefusedAtTheStartAndPassedOverLater) {
   EXPECT_EQ(Run(&next, 3), Status::kCorrupt) << "Save starts it, and refuses";
   EXPECT_EQ(writes, 0);
 
-  // Written by 0.3 to 0.5.1, without a number.
+  // Written by 0.3 to 0.5.2, without a number.
   WriteText(a + "/latest", "{\"abmio_pointer\": 1, \"checkpoint\": \"s1\"}\n");
   EXPECT_EQ(next.Start(&why), Status::kBadHeader);
 }

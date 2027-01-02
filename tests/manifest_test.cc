@@ -124,7 +124,7 @@ TEST(Manifest, AnotherFormatIsRefusedWithItsVersion) {
   EXPECT_EQ(Parse(With("manifest\": 2", "manifest\": 3"), &m, &why),
             Status::kBadHeader);
   EXPECT_NE(why.find("format 3"), std::string::npos) << why;
-  // As written by 0.3 to 0.5.1.
+  // As written by 0.3 to 0.5.2.
   EXPECT_EQ(
       Parse("{\"abmio_manifest\": 1, \"checkpoint\": \"c\", \"parts\": []}", &m,
             &why),

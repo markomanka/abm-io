@@ -9,11 +9,6 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 - `environment.yml` takes HDF5 without MPI. Conda may otherwise pick the build with Open MPI, with which abm-io could not be configured with
   HighFive, nor linked against an old C library. Reported by the BioDynaMo fork.
-- **Corrected: descriptions of BioDynaMo's classes did not compile with GCC**, in 0.4.0 to 0.5.1. `abmio/biodynamo.h` declared `InlineVector<T*, N>` with
-  `std::size_t N` where BioDynaMo has `uint16_t`; Clang accepts that and GCC does not. Found by the BioDynaMo fork. CI compiled them with Clang only,
-  and the miniature BioDynaMo in the tests had the same mistake on both sides; CI now uses GCC 14 and 15 too.
-- `abmio/biodynamo.h` also declares `ScalarField*`, `VectorField*` and `Continuum*`, as it does `DiffusionGrid*`.
-- `abm-gen` is now tested with libclang 23 as well as 18 (`docs/GENERATOR.md`, *Running it*).
 - **Another folder when a checkpoint cannot be saved** (`abmio/save.h`; `docs/SAVE-FAILURES.md`, decisions 8 to 10). A simulator gives
   `CheckpointSaver` a list of folders, a hook that may ask the user when all of them have failed, and a function for messages. A save that fails in
   one folder is made again in the next, and the numbers go on from one folder to another. Every folder is checked when the run starts; one that
@@ -22,10 +17,10 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
   the simulator sets another limit. It says how far behind the checkpoints at hand are, and stops at the limit: only the simulator's
   hook can make it go on from an older one. Each folder gets a small file, `newest`, a name no checkpoint may have any more.
 - **Corrected: a run killed just before a checkpoint became visible could not save that checkpoint again** (`docs/SAVE-FAILURES.md`, decision 11),
-  in 0.3 to 0.5.1. `PrepareCheckpoint` refused it as already complete. It is now written over, if its number shows that it was never visible.
+  in 0.3 to 0.5.2. `PrepareCheckpoint` refused it as already complete. It is now written over, if its number shows that it was never visible.
 - **Checkpoints are numbered; the manifest and `latest` are of format 2.** Both carry a sequence number, one more for each
   checkpoint whatever its step, and the manifest the step and the simulated time too, so that the newest of several folders can
-  be told and how far behind an older one is (`docs/SAVE-FAILURES.md`). **Stores written by 0.3 to 0.5.1 are refused**, by name: no simulator had
+  be told and how far behind an older one is (`docs/SAVE-FAILURES.md`). **Stores written by 0.3 to 0.5.2 are refused**, by name: no simulator had
   used them. The part files are unchanged. `CommitCheckpoint` takes the `SimulationRecord`; `PointerJson` is now `ToJson(Pointer)`.
 - **A label for runs that began elsewhere**: `LegacyOrigin` (`abmio/records.h`) makes a lineage row saying that a run was taken over
   from a save made by other means, by what and when; every later checkpoint carries it.
@@ -106,6 +101,29 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
   type and its bases that would share a field name, such as `foo` and `foo_` or a member shadowing its
   base's, naming both, unless the side file omits one; until now only the schema check at run time
   caught them. The reasons for dropping BioDynaMo's trailing underscore are now recorded.
+
+## 0.5.2 — 2 January 2027
+
+DOI [10.5281/zenodo.25893567](https://doi.org/10.5281/zenodo.25893567).
+
+One correction to 0.5.1, for those who use abm-io with BioDynaMo. **The descriptions that `abm-gen` writes of BioDynaMo's classes
+did not compile with GCC.** The defect is in 0.4.0, 0.5.0 and 0.5.1. It stops the build, so no file was ever written wrongly because of it.
+
+`abmio/biodynamo.h` declared `InlineVector<T*, N>` with `std::size_t N`, where BioDynaMo has `uint16_t`. Clang finds such a declaration
+and GCC does not. The BioDynaMo fork found it. CI had compiled the descriptions with Clang only, and the miniature BioDynaMo in the tests had the
+same mistake on both sides; CI now compiles them with GCC 14 and 15 too.
+
+The same header now also declares `ScalarField*`, `VectorField*` and `Continuum*`, stored like `DiffusionGrid*`, by the continuum's identifier. A
+project that declared one of them itself removes its own declaration. `abm-gen` itself is unchanged, and was tried with libclang 19 to 23,
+which give the same output as 18 (`docs/GENERATOR.md`, *Running it*).
+
+Nothing else changes: no format, and nothing in the compiled library. 0.5.0, 0.5.1 and 0.5.2 read each other's files.
+
+**Known limitations:** those of 0.5.1. A run killed just before a checkpoint becomes visible cannot save that checkpoint again until its folder is
+deleted by hand; this is corrected for 0.6.0, whose numbered checkpoints make it possible. **0.6.0 will refuse checkpoints written by 0.3.0 to 0.5.2**, so
+they are for trying things out, not for keeping.
+
+This version was made on the branch `maint/0.5`, because `main` already held changes to formats and interfaces.
 
 ## 0.5.1 — 26 December 2026
 
