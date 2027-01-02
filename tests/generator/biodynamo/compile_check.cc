@@ -21,6 +21,27 @@
 #include "abmio/checkpoint.h"
 #include "abmio_descriptions.h"
 
+// A model's behaviour with a pointer to each kind of continuum, as the fork's
+// demo analytic_continuum has one to a ScalarField. None of BioDynaMo's own
+// classes has any but DiffusionGrid*.
+struct Senses {
+  bdm::ScalarField* scalar = nullptr;
+  bdm::VectorField* vector = nullptr;
+  bdm::Continuum* any = nullptr;
+};
+template <>
+struct abmio::TypeTraits<Senses> {
+  static constexpr const char* kName = "Senses";
+  static constexpr uint32_t kVersion = 1;
+  using Base = void;
+  template <class V>
+  static void Visit(V& v) {
+    v(Field("scalar"), &Senses::scalar);
+    v(Field("vector"), &Senses::vector);
+    v(Field("any"), &Senses::any);
+  }
+};
+
 namespace {
 
 template <class T>
@@ -39,6 +60,7 @@ void Instantiate(abmio::CheckpointWriter& w, abmio::CheckpointReader& r) {
   WriteAndRead<bdm::SphericalAgent>(w, r);
   WriteAndRead<bdm::neuroscience::NeuronSoma>(w, r);
   WriteAndRead<bdm::neuroscience::NeuriteElement>(w, r);
+  WriteAndRead<Senses>(w, r);
 }
 
 int main() { return 0; }

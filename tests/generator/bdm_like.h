@@ -39,7 +39,7 @@ struct AgentPointer {
   AgentUid uid;
 };
 
-template <class T, std::size_t N>
+template <class T, uint16_t N>  // as BioDynaMo has it, and not std::size_t
 struct InlineVector {
   std::vector<T> items;
 };
