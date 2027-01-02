@@ -19,6 +19,8 @@
 //
 // The guarantee rests on rename being atomic, which POSIX file systems
 // provide and most object stores do not (docs/STORAGE-BACKENDS.md).
+//
+// With more than one folder to save in, see abmio/save.h.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -33,11 +35,11 @@ namespace abmio {
 /// The file name of part `part`: "part-00000.h5", with more digits as needed.
 std::string PartName(uint32_t part);
 
-/// Creates <root>/<checkpoint> and sets `directory` to it, where the parts are
-/// then written. A checkpoint that already has a manifest is not reopened. A
-/// root whose pointer cannot be read is refused here, before anything is
-/// written, since the new checkpoint could not be numbered.
-/// `why` receives a sentence on failure, here and below.
+/// Creates <root>/<checkpoint>, and <root> if it is missing, and sets
+/// `directory` to it, where the parts are then written. A checkpoint that
+/// already has a manifest is not reopened. A root whose pointer cannot be read
+/// is refused here, before anything is written, since the new checkpoint could
+/// not be numbered. `why` receives a sentence on failure, here and below.
 Status PrepareCheckpoint(const std::string& root, const std::string& checkpoint,
                          std::string* directory, std::string* why);
 

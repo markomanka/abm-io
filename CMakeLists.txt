@@ -72,7 +72,7 @@ endif()
 # --- library
 include(GNUInstallDirs)
 add_library(abmio src/exchange.cc src/codec.cc src/generated.cc src/network.cc src/records.cc src/schema.cc
-                  src/status.cc src/manifest.cc src/durable.cc src/store.cc src/tell.cc)
+                  src/status.cc src/manifest.cc src/durable.cc src/store.cc src/save.cc src/tell.cc)
 add_library(abmio::abmio ALIAS abmio)
 target_include_directories(abmio PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                                         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
@@ -141,7 +141,8 @@ if(ABMIO_BUILD_TESTS)
   include(GoogleTest)
   add_executable(abmio_tests tests/exchange_test.cc tests/codec_test.cc tests/schema_test.cc
                            tests/visit_test.cc tests/traits_test.cc tests/records_test.cc
-                           tests/manifest_test.cc tests/polymorphic_test.cc tests/enum_test.cc)
+                           tests/manifest_test.cc tests/polymorphic_test.cc tests/enum_test.cc
+                           tests/save_test.cc)
   target_include_directories(abmio_tests PRIVATE tests)
   target_link_libraries(abmio_tests PRIVATE abmio GTest::gtest_main abmio_flags)
   gtest_discover_tests(abmio_tests DISCOVERY_TIMEOUT 120 PROPERTIES LABELS unit)
