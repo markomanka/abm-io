@@ -168,8 +168,8 @@ As built, for one folder: the number is one more than that of the checkpoint `la
 the manifest, because a simulator may delete the checkpoint before to make room for the next. With several folders the saver
 takes the highest of them, and remembers it when a folder is gone.
 
-**Checkpoints without a number are refused** (decided on 30 December 2026). They are those of 0.3 to 0.5.1, and no simulator had used
-them: abm-io's connection to BioDynaMo has not been tried yet. A folder that holds one is refused by name, when a checkpoint is
+**Checkpoints without a number are refused** (decided on 30 December 2026). They are those of 0.3 to 0.5.2, and no simulator had used
+them: abm-io's connection to BioDynaMo has not been tried yet. The BioDynaMo fork confirmed on 2 January 2027 that it keeps none. A folder that holds one is refused by name, when a checkpoint is
 looked for and before a new one is written there. The alternative, to count them as older than any numbered one, would have kept a
 rule for files nobody has. A run that began from a save made by other means, such as BioDynaMo's current backup, is another matter: it is
 accepted and labelled ([INTEGRATION.md](INTEGRATION.md), *Provenance*, `LegacyOrigin`).

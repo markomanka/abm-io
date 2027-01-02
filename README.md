@@ -7,7 +7,7 @@ Checkpoints, exchange of agents between processes, and files for visualization, 
 multicellular biology. abm-io is built for BioDynaMo and PhysiCell first, and is meant to be adopted by other
 simulators as well.
 
-**Status:** early development; the newest release is 0.5.1. Released: the schema, the generator `abm-gen`,
+**Status:** early development; the newest release is 0.5.2. Released: the schema, the generator `abm-gen`,
 checkpoint files, networks in them, the CMake package, and abm-io's half of the BioDynaMo adapter. In this
 repository's tests, a restored run ends exactly like an uninterrupted one; inside BioDynaMo that is still to
 be shown. The exchange is a prototype on a test model. Visualization files and the PhysiCell adapter are not
@@ -105,7 +105,7 @@ Contributions are welcome; see `CONTRIBUTING.md`. Report vulnerabilities private
 ## Citing
 
 Cite abm-io with the DOI https://doi.org/10.5281/zenodo.23731697, which always resolves to the latest version. Each
-release also has its own DOI; version 0.5.1 is https://doi.org/10.5281/zenodo.25660495. `CITATION.cff` has the details.
+release also has its own DOI; version 0.5.2 is https://doi.org/10.5281/zenodo.25893567. `CITATION.cff` has the details.
 
 ## Licence
 

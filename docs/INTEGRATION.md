@@ -426,7 +426,7 @@ of the things that note asks for, and which this provides.
   "parts": [{"name": …, "bytes": …}]}`); and `<root>/latest` (`{"abmio_pointer": 2, "checkpoint": …, "sequence": 41}`).
   `sequence` numbers the checkpoints from 1, each higher than the one before, also when a resumed run goes back in steps.
   It is in `latest` too, so that the count goes on if the checkpoint before was deleted. Step and time are those of
-  `abmio.Simulation`; the time is finite, and its unit at most 64 printable ASCII characters. Format 1, of 0.3 to 0.5.1,
+  `abmio.Simulation`; the time is finite, and its unit at most 64 printable ASCII characters. Format 1, of 0.3 to 0.5.2,
   had no number and is refused. Every file is flushed to disk before its rename and the
   directory after it. A reader follows the pointer, refuses a manifest with another name or number, and
   refuses a part that is missing or whose size differs. Names are letters, digits, `.`, `_` and `-`, so

@@ -293,7 +293,7 @@ TEST(CheckpointStore, TheNumberSurvivesTheCheckpointBefore) {
   EXPECT_EQ(Newest(root).sequence, 3u);
 }
 
-// What 0.3 to 0.5.1 wrote: refused by name, and before a new checkpoint is
+// What 0.3 to 0.5.2 wrote: refused by name, and before a new checkpoint is
 // written beside it.
 TEST(CheckpointStore, AStoreWithoutNumbersIsRefused) {
   const std::string root = Root("format1");

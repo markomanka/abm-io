@@ -13,7 +13,7 @@
 // no escapes, names only from IsCheckpointName's alphabet, numbers that fit in
 // 64 bits, at most kMaxManifestBytes of text. Each carries a format version;
 // a file of any other version is refused with the version named. Format 1,
-// written until 0.5.1, numbered nothing, so where a run has several folders
+// written until 0.5.2, numbered nothing, so where a run has several folders
 // nothing could say which checkpoint was the newest; no simulator had used it,
 // and it is not read (docs/SAVE-FAILURES.md).
 #pragma once
