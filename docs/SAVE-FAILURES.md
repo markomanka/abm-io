@@ -11,16 +11,19 @@ storage, this note about another folder.
 
 ## What is built
 
-As of 30 December 2026, on `main`, for a single process:
+As of 1 January 2027, on `main`, for a single process:
 
 | Part | State |
 | --- | --- |
 | The channel for messages, `Notice` and `Notify` (`include/abmio/notice.h`), set in `CheckpointOptions` | built |
 | The writer deletes its own unfinished `.tmp`, and says so | built |
-| The save policy: folders in order, the hook, `SaveCheckpoint` | not built |
+| The save policy: folders in order, the hook, `CheckpointSaver` (`include/abmio/save.h`) | built |
 | The sequence number, the step and the time in the manifest (`include/abmio/manifest.h`) | built |
 | The file that tells every folder which checkpoint is the newest | not built |
 | `FindNewest`, with the wait for a missing folder | not built |
+
+Until the last two are built, abm-io cannot by itself restart a run that fell back to a second folder: the simulator has to point
+`FindLatest` at the right one. They are released together, in 0.6.0.
 
 ## What happens today
 
@@ -31,8 +34,8 @@ As of 30 December 2026, on `main`, for a single process:
   Tried on 26 December 2026 on a disk that was full: saving in another folder worked, and so did saving in
   the first one once room was made, both in the same process, both read back exactly.
 
-So nothing is lost when a save fails, provided that the simulator looks at the answer and acts on it. Every
-simulator would have to write that part itself, and it is easy to get wrong in the ways below.
+So nothing is lost when a save fails, provided that the simulator looks at the answer and acts on it. `CheckpointSaver` does that
+part; a simulator that writes it itself can easily get it wrong, in the ways below.
 
 ## Who decides what
 
@@ -44,7 +47,8 @@ anyone is there. abm-io's part is to make the answers easy to carry out.
 
 **1. A list of folders, tried in order.** Given before the run. A save that fails with `kIo` in the first is
 made again, whole, in the next. A refusal for any other reason, such as a description that does not
-validate, is returned at once: it would fail everywhere.
+validate, is returned at once: it would fail everywhere. What is wrong with the folder and not with the checkpoint, such as a damaged
+`latest`, counts as a failure of the folder.
 
 **2. A hook, called when a save has failed in every folder.** It receives what failed, where and why, and
 answers one of three things: *try again*, *use this folder*, *give up*. An interactive program can show a
@@ -52,40 +56,55 @@ dialogue and wait for a disk to be plugged in; a batch script can send a message
 hook, the save gives up and returns every folder's reason. The simulator then decides whether to stop or to
 go on without that checkpoint, as today.
 
-As a sketch, whose names are open:
+As built, in `include/abmio/save.h`:
 
 ```cpp
-struct SaveFailure {
-  std::string checkpoint;
-  std::vector<std::pair<std::string, std::string>> tried;  // folder, reason
-};
-struct SaveAnswer {
-  enum { kTryAgain, kUseFolder, kGiveUp } what = kGiveUp;
-  std::string folder;  // for kUseFolder; tried first from then on
-};
 struct SavePolicy {
   std::vector<std::string> folders;
   std::function<SaveAnswer(const SaveFailure&)> on_failure;  // may be empty
   Notify notify;  // where messages go; see "How the user is told"
-  std::chrono::seconds wait_for_folders{600};         // at a restart; 0: do not wait
-  std::string wait_option_name = "wait_for_folders";  // as the simulator's users know it
 };
 
-// `write` writes this process's part into the directory it is given, and may
-// be called more than once.
-Status SaveCheckpoint(const std::string& checkpoint, SavePolicy* policy,
-                      const std::function<Status(const std::string& directory,
-                                                 std::string* why)>& write,
-                      std::string* saved_in, std::string* why);
+class CheckpointSaver {  // one for each simulation
+ public:
+  explicit CheckpointSaver(SavePolicy policy);
+  Status Start(std::string* why);  // before the simulation starts
+  // `write` writes this process's parts into the directory it is given, and may
+  // be called more than once.
+  Status Save(const std::string& checkpoint, uint32_t parts, const SimulationRecord& at,
+              const WriteParts& write, std::string* saved_in, std::string* why);
+};
+```
 
-// The newest checkpoint of all the policy's folders. It takes the policy, and not
-// the folders alone, because it may have to warn, wait and ask.
+Still a sketch, whose names are open:
+
+```cpp
+// The newest checkpoint of all the policy's folders. It may have to warn, wait and ask.
+// SavePolicy gains:
+//   std::chrono::seconds wait_for_folders{600};         // at a restart; 0: do not wait
+//   std::string wait_option_name = "wait_for_folders";  // as the simulator's users know it
 Status FindNewest(const SavePolicy& policy, FoundCheckpoint* out,
                   std::vector<std::string>* unreachable, std::string* why);
 ```
 
 `PrepareCheckpoint`, `CommitCheckpoint` and `FindLatest` stay, for simulators that prefer to do
 this themselves.
+
+**What the saver does, beyond trying the folders in order** (built on 1 January 2027, decisions 8 to 10 below):
+
+- **`Start` checks every folder and creates those that do not exist.** It refuses a folder that cannot be used, one named twice, and one
+  whose `latest` is damaged or has no number: at the start little is lost, and the numbers could not be trusted later.
+- **Later, such a folder is passed over with a warning**, since the saver knows the highest number already. So is a folder that has
+  disappeared, or has lost its `latest`, or has one older than before: it may be a disk that was unplugged, whose empty folder is on another
+  disk. No folder is created during a run, except one the hook names. A folder emptied on purpose is accepted at the next `Start`.
+- **Before leaving a folder whose parts are whole, it commits once more there.** Only the manifest and `latest` are written again.
+- **A copy in another folder has a number of its own**, so no two share one, and numbers may have gaps.
+- **Small `.tmp` files of the manifest and of `latest` are deleted** after a commit that failed, with a message. Finished parts are not: a
+  warning names them and their size. If only the last flush failed, the checkpoint is whole there too, and the warning says so.
+- **Every save begins again with the first folder.** On a disk that stays full this costs, each time, the writing up to the point where it fills.
+
+**What it does not see:** a folder that held no checkpoint yet, on a disk unmounted during the run, if its name remains as an empty folder. It
+looks like the folder it was. The small file of the next part, present in every folder from the start, will tell them apart.
 
 ## How the user is told
 
@@ -136,8 +155,8 @@ from an older checkpoint. So the manifest carries a **sequence number**, one mor
 That raises the manifest's format to 2, which older readers refuse by name, as they already do.
 
 As built, for one folder: the number is one more than that of the checkpoint `latest` names, and is written in `latest` as well as in
-the manifest, because a simulator may delete the checkpoint before to make room for the next. With several folders the policy will
-take the highest of them.
+the manifest, because a simulator may delete the checkpoint before to make room for the next. With several folders the saver
+takes the highest of them, and remembers it when a folder is gone.
 
 **Checkpoints without a number are refused** (decided on 30 December 2026). They are those of 0.3 to 0.5.1, and no simulator had used
 them: abm-io's connection to BioDynaMo has not been tried yet. A folder that holds one is refused by name, when a checkpoint is
@@ -174,7 +193,7 @@ repeat the time left:
 fails, when the writer is opened again, and at the latest when it is destroyed: after a call that failed, but also when the
 simulator gave up for a reason of its own, since a file that was never closed cannot be read. It does nothing for a process that is
 killed. The manifest and the pointer have small `.tmp` files too, which `CommitCheckpoint` leaves when it fails: it has no channel to
-say that it deleted them, so they wait for the save policy. A complete checkpoint is never
+say that it deleted them. The saver has one, and deletes them. A complete checkpoint is never
 deleted to make room: which ones to keep remains the caller's choice.
 
 **Runs of many processes.** One process may fail while the others succeed, and the parts of a checkpoint
@@ -237,6 +256,15 @@ On 30 December 2026:
 
 7. **Checkpoints without a number are refused, not ordered**, and a run taken over from a save made by other means carries a
    *legacy* label, for reproducibility.
+
+On 1 January 2027, for the save policy:
+
+8. **What a run must remember, such as the highest number, is kept in an object of its own**, one for each simulation, which checks every
+   folder at the start.
+9. **A damaged or unnumbered `latest` is refused at the start, and passed over with a warning later.**
+10. **Folders are created only at the start.** One that disappears during a run counts as failed. Until then `PrepareCheckpoint` was the only
+    way, and it creates a missing folder silently: tried on 1 January 2027, a checkpoint saved after its folder had gone was reported as saved,
+    with number 1.
 
 The rest of this note, such as the names in the sketches, the small file that tells the distance and the 10 minutes, is
 how these are meant to be met, and may change as they are built.

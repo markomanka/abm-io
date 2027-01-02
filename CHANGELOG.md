@@ -7,6 +7,11 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 
 ## Unreleased
 
+- **Another folder when a checkpoint cannot be saved** (`abmio/save.h`; `docs/SAVE-FAILURES.md`, decisions 8 to 10). A simulator gives
+  `CheckpointSaver` a list of folders, a hook that may ask the user when all of them have failed, and a function for messages. A save that fails in
+  one folder is made again in the next, and the numbers go on from one folder to another. Every folder is checked when the run starts; one that
+  disappears later is passed over, and not created again. For a single process. **Finding the newest checkpoint of several folders
+  at a restart is not built yet**, and both are released together. Formats and the calls of `abmio/store.h` are unchanged.
 - **Checkpoints are numbered; the manifest and `latest` are of format 2.** Both carry a sequence number, one more for each
   checkpoint whatever its step, and the manifest the step and the simulated time too, so that the newest of several folders can
   be told and how far behind an older one is (`docs/SAVE-FAILURES.md`). **Stores written by 0.3 to 0.5.1 are refused**, by name: no simulator had

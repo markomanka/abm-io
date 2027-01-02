@@ -3,7 +3,8 @@
 // call returns (docs/SAVE-FAILURES.md, "How the user is told").
 //
 // A simulator connects these messages to its own log by giving a function to
-// each object that may speak, in CheckpointOptions for a writer or a reader.
+// each object that may speak, in CheckpointOptions for a writer or a reader and
+// in SavePolicy for an object that saves (abmio/save.h).
 // There is no function for the whole process: one process may hold several
 // simulations, each with a log of its own.
 #pragma once

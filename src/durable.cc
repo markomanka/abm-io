@@ -155,6 +155,21 @@ Status Remove(const std::string& path, uint64_t* bytes, bool* missing,
   return Status::kOk;
 }
 
+Status MakeDirectory(const std::string& path, std::string* why) {
+  if (::mkdir(path.c_str(), 0755) != 0 && errno != EEXIST) {
+    return Fail(why, "cannot create the directory " + path);
+  }
+  struct stat st;
+  if (::stat(path.c_str(), &st) != 0) {
+    return Fail(why, "cannot look at " + path);
+  }
+  if (!S_ISDIR(st.st_mode)) {
+    errno = ENOTDIR;
+    return Fail(why, path + " is not a directory");
+  }
+  return Status::kOk;
+}
+
 Status MakeDirectories(const std::string& path, std::string* why) {
   std::string partial;
   std::size_t i = 0;

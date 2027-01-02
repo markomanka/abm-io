@@ -28,17 +28,21 @@
 
 #include "abmio/checkpoint.h"
 #include "abmio/records.h"
+#include "abmio/save.h"
 #include "abmio/store.h"
 #include "durable.h"
 
 namespace {
 // The call that fails, counted from 1; 0 for none. And the calls so far.
 int fsync_to_fail = 0, fsync_calls = 0;
+int fsync_failures = 1;  // how many in a row, from that one
 int pwrite_to_fail = 0, pwrite_calls = 0;
 }  // namespace
 
 extern "C" int fsync(int fd) {
-  if (++fsync_calls == fsync_to_fail) {
+  ++fsync_calls;
+  if (fsync_to_fail != 0 && fsync_calls >= fsync_to_fail &&
+      fsync_calls < fsync_to_fail + fsync_failures) {
     errno = EIO;
     return -1;
   }
@@ -118,19 +122,15 @@ struct Store {
   std::string root;
   uint64_t cells = 0;
 
-  Status Save(uint64_t step, std::string* why) const {
+  Status WritePart(const std::string& directory, uint64_t step,
+                   std::string* why) const {
     std::vector<Cell> state = Cells(cells, step);
-    const std::string name = "step-" + std::to_string(step);
-    std::string directory;
     CheckpointWriter writer;
     CheckpointOptions options;
     options.chunk_rows = 1024;
     SimulationRecord sim;
     sim.step = step;
-    Status s = PrepareCheckpoint(root, name, &directory, why);
-    if (s == Status::kOk) {
-      s = writer.Open(directory + "/" + PartName(0), options, why);
-    }
+    Status s = writer.Open(directory + "/" + PartName(0), options, why);
     if (s == Status::kOk) {
       s = writer.WriteTable<Cell>(
           kTable, cells, [&](uint64_t i) -> Cell& { return state[i]; }, why);
@@ -141,7 +141,32 @@ struct Store {
     if (s == Status::kOk) {
       s = writer.Close(why);
     }
+    return s;
+  }
+
+  Status Save(uint64_t step, std::string* why) const {
+    const std::string name = "step-" + std::to_string(step);
+    std::string directory;
+    SimulationRecord sim;
+    sim.step = step;
+    Status s = PrepareCheckpoint(root, name, &directory, why);
+    if (s == Status::kOk) {
+      s = WritePart(directory, step, why);
+    }
     return s == Status::kOk ? CommitCheckpoint(root, name, 1, sim, why) : s;
+  }
+
+  // The same by a policy, which chooses the folder.
+  Status SaveWith(CheckpointSaver* saver, uint64_t step, std::string* saved_in,
+                  std::string* why) const {
+    SimulationRecord sim;
+    sim.step = step;
+    return saver->Save(
+        "step-" + std::to_string(step), 1, sim,
+        [&](const std::string& directory, std::string* problem) {
+          return WritePart(directory, step, problem);
+        },
+        saved_in, why);
   }
 
   // The step of the newest checkpoint, read whole and compared; 0 if the
@@ -384,6 +409,142 @@ TEST(DiskFailure, AFailedFlushIsRefusedAndTheStoreStaysWhole) {
           << why;
       EXPECT_EQ(store.Latest(), 2u);
     }
+  }
+}
+
+// The save policy on failures of the system's own, each write and each flush in
+// turn: the checkpoint is always saved, whole, in the folder named.
+struct TwoFolders {
+  Store first, second;
+  std::vector<Notice> log;
+  CheckpointSaver saver;
+
+  explicit TwoFolders(uint64_t cells)
+      : first{TemporaryRoot(), cells},
+        second{TemporaryRoot(), cells},
+        saver(Policy()) {}
+
+  SavePolicy Policy() {
+    SavePolicy policy;
+    policy.folders = {first.root, second.root};
+    policy.notify = [this](const Notice& n) { log.push_back(n); };
+    return policy;
+  }
+};
+
+TEST(DiskFailure, WithTwoFoldersAFailedFlushLosesNothing) {
+  // One failure: of the part's two flushes, which sends the save to the second
+  // folder; or of the four of the manifest and the pointer, after which
+  // committing once more in the first is enough.
+  for (int k = 1; k <= 6; ++k) {
+    TwoFolders two(100);
+    std::string saved_in, why;
+    ASSERT_EQ(two.first.SaveWith(&two.saver, 1, &saved_in, &why), Status::kOk)
+        << why;
+    fsync_calls = 0;
+    fsync_to_fail = k;
+    const Status s = two.first.SaveWith(&two.saver, 2, &saved_in, &why);
+    fsync_to_fail = 0;
+    ASSERT_EQ(s, Status::kOk) << "flush " << k << ": " << why;
+    EXPECT_EQ(saved_in, k <= 2 ? two.second.root : two.first.root) << k;
+    EXPECT_EQ((k <= 2 ? two.second : two.first).Latest(), 2u) << k;
+    int told = 0;
+    for (const Notice& n : two.log) {
+      told += n.text.find("stays in " + two.first.root) != std::string::npos;
+    }
+    EXPECT_EQ(told, k == 2 ? 1 : 0) << "the part had its name at flush 2";
+    for (const Store* store : {&two.first, &two.second}) {
+      for (const char* left : {"/latest.tmp", "/step-2/manifest.json.tmp"}) {
+        EXPECT_FALSE(Exists(store->root + left)) << "flush " << k;
+      }
+    }
+  }
+}
+
+// From the k-th flush on the disk of the first folder is gone for good: the
+// second then takes the checkpoint, under a number of its own.
+TEST(DiskFailure, WithTwoFoldersALateFailureLeavesTwoNumbers) {
+  for (int k = 3; k <= 6; ++k) {
+    TwoFolders two(100);
+    std::string saved_in, why;
+    ASSERT_EQ(two.first.SaveWith(&two.saver, 1, &saved_in, &why), Status::kOk)
+        << why;
+    fsync_calls = 0;
+    fsync_to_fail = k;
+    fsync_failures = 2;
+    // The second attempt begins with the manifest again, whose first flush
+    // is the next call.
+    const Status s = two.first.SaveWith(&two.saver, 2, &saved_in, &why);
+    fsync_to_fail = 0;
+    fsync_failures = 1;
+    ASSERT_EQ(s, Status::kOk) << "flush " << k << ": " << why;
+    EXPECT_EQ(saved_in, two.second.root) << k;
+    EXPECT_EQ(two.second.Latest(), 2u) << k;
+    EXPECT_EQ(two.first.Latest(), k == 6 ? 2u : 1u) << k;
+    FoundCheckpoint found;
+    ASSERT_EQ(FindLatest(two.second.root, &found, &why), Status::kOk) << why;
+    EXPECT_EQ(found.manifest.sequence, 3u) << k;
+    for (const char* left : {"/latest.tmp", "/step-2/manifest.json.tmp"}) {
+      EXPECT_FALSE(Exists(two.first.root + left)) << "flush " << k;
+    }
+    int told = 0;
+    for (const Notice& n : two.log) {
+      told +=
+          n.text.find(k == 6 ? "is whole in" : "stays in") != std::string::npos;
+    }
+    EXPECT_EQ(told, 1) << "flush " << k;
+  }
+}
+
+TEST(DiskFailure, WithTwoFoldersAFailedWriteLosesNothing) {
+#ifndef __linux__
+  GTEST_SKIP() << "HDF5's calls cannot be replaced from here";
+#endif
+  std::string saved_in, why;
+  Store alone{TemporaryRoot(), 3000};
+  pwrite_calls = 0;
+  ASSERT_EQ(alone.Save(1, &why), Status::kOk) << why;
+  const int writes = pwrite_calls;
+  for (int k = 1; k <= writes; ++k) {
+    TwoFolders two(3000);
+    const Status s = InChild([&] {
+      pwrite_calls = 0;
+      pwrite_to_fail = k;
+      return two.first.SaveWith(&two.saver, 2, &saved_in, &why);
+    });
+    EXPECT_EQ(s, Status::kOk) << "write " << k << " of " << writes;
+    EXPECT_EQ(two.first.Latest(), 0u) << "write " << k;
+    ASSERT_EQ(two.second.Latest(), 2u) << "write " << k << " of " << writes;
+  }
+}
+
+// The disk is full for both folders until the hook makes room.
+TEST(DiskFailure, TheHookMakesRoomAndTheSameSaveGoesThrough) {
+  for (uint64_t cells : {200u, 20000u}) {
+    Store store{TemporaryRoot(), cells};
+    std::string why;
+    ASSERT_EQ(store.Save(1, &why), Status::kOk) << why;
+    const uint64_t half = PartBytes(store, 1) / 2;
+    const Status s = InChild([&] {
+      rlimit before;
+      ::getrlimit(RLIMIT_FSIZE, &before);
+      SavePolicy policy;
+      policy.folders = {store.root, TemporaryRoot()};
+      policy.notify = [](const Notice&) {};
+      policy.on_failure = [&](const SaveFailure& failure) {
+        ::setrlimit(RLIMIT_FSIZE, &before);
+        SaveAnswer answer;
+        answer.what = failure.tried.size() == 2 ? SaveAnswer::kTryAgain
+                                                : SaveAnswer::kGiveUp;
+        return answer;
+      };
+      CheckpointSaver saver(policy);
+      LimitFiles(half);
+      std::string saved_in, ignored;
+      return store.SaveWith(&saver, 2, &saved_in, &ignored);
+    });
+    EXPECT_EQ(s, Status::kOk) << ToString(s);
+    EXPECT_EQ(store.Latest(), 2u);
   }
 }
 

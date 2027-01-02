@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "durable.h"
+#include "store_internal.h"
 
 namespace abmio {
 namespace {
@@ -15,6 +16,26 @@ Status Fail(Status s, std::string* why, const std::string& message) {
   return s;
 }
 
+Status CheckName(const std::string& checkpoint, std::string* why) {
+  return IsCheckpointName(checkpoint)
+             ? Status::kOk
+             : Fail(Status::kBadSchema, why,
+                    "\"" + checkpoint + "\" cannot name a checkpoint");
+}
+
+}  // namespace
+
+std::string PartName(uint32_t part) {
+  char digits[16];
+  std::snprintf(digits, sizeof digits, "%05u", static_cast<unsigned>(part));
+  return std::string("part-") + digits + ".h5";
+}
+
+namespace store {
+
+const char* const kManifest = "manifest.json";
+const char* const kPointer = "latest";
+
 std::string Join(const std::string& directory, const std::string& name) {
   if (directory.empty()) {
     return name;
@@ -22,10 +43,6 @@ std::string Join(const std::string& directory, const std::string& name) {
   return directory.back() == '/' ? directory + name : directory + "/" + name;
 }
 
-const char* const kManifest = "manifest.json";
-const char* const kPointer = "latest";
-
-// What <root>/latest says; `missing` when there is none.
 Status ReadPointer(const std::string& root, Pointer* out, bool* missing,
                    std::string* why) {
   std::string text;
@@ -40,28 +57,20 @@ Status ReadPointer(const std::string& root, Pointer* out, bool* missing,
                           : Fail(s, why, Join(root, kPointer) + ": " + problem);
 }
 
-}  // namespace
-
-std::string PartName(uint32_t part) {
-  char digits[16];
-  std::snprintf(digits, sizeof digits, "%05u", static_cast<unsigned>(part));
-  return std::string("part-") + digits + ".h5";
-}
-
-Status PrepareCheckpoint(const std::string& root, const std::string& checkpoint,
-                         std::string* directory, std::string* why) {
-  if (!IsCheckpointName(checkpoint)) {
-    return Fail(Status::kBadSchema, why,
-                "\"" + checkpoint + "\" cannot name a checkpoint");
+Status PrepareIn(const std::string& root, const std::string& checkpoint,
+                 bool reopen, std::string* directory, std::string* why) {
+  Status s = CheckName(checkpoint, why);
+  if (s != Status::kOk) {
+    return s;
   }
   Pointer latest;
   bool missing = false;
-  Status s = ReadPointer(root, &latest, &missing, why);
+  s = ReadPointer(root, &latest, &missing, why);
   if (s != Status::kOk) {
     return s;
   }
   const std::string d = Join(root, checkpoint);
-  s = durable::MakeDirectories(d, why);
+  s = durable::MakeDirectory(d, why);
   if (s != Status::kOk) {
     return s;
   }
@@ -70,7 +79,7 @@ Status PrepareCheckpoint(const std::string& root, const std::string& checkpoint,
   if (s != Status::kOk) {
     return s;
   }
-  if (!missing) {
+  if (!missing && (!reopen || latest.checkpoint == checkpoint)) {
     return Fail(Status::kBadSchema, why,
                 "checkpoint " + checkpoint + " is already complete");
   }
@@ -78,12 +87,67 @@ Status PrepareCheckpoint(const std::string& root, const std::string& checkpoint,
   return Status::kOk;
 }
 
+Status CommitAs(const std::string& root, const std::string& checkpoint,
+                uint32_t parts, const SimulationRecord& at, uint64_t sequence,
+                std::string* why) {
+  const std::string d = Join(root, checkpoint);
+  Manifest manifest;
+  manifest.checkpoint = checkpoint;
+  manifest.sequence = sequence;
+  manifest.step = at.step;
+  manifest.time = at.time;
+  manifest.time_unit = at.time_unit;
+  for (uint32_t i = 0; i < parts; ++i) {
+    ManifestPart part;
+    part.name = PartName(i);
+    bool missing = false;
+    const Status s =
+        durable::SizeOf(Join(d, part.name), &part.bytes, &missing, why);
+    if (s != Status::kOk) {
+      return s;
+    }
+    if (missing) {
+      return Fail(Status::kIo, why,
+                  "checkpoint " + checkpoint + " is not complete: " +
+                      part.name + " has not been closed");
+    }
+    manifest.parts.push_back(part);
+  }
+  const Status s =
+      durable::WriteFile(Join(d, kManifest), ToJson(manifest), why);
+  if (s != Status::kOk) {
+    return s;
+  }
+  return durable::WriteFile(Join(root, kPointer),
+                            ToJson(Pointer{checkpoint, manifest.sequence}),
+                            why);
+}
+
+}  // namespace store
+
+Status PrepareCheckpoint(const std::string& root, const std::string& checkpoint,
+                         std::string* directory, std::string* why) {
+  // The name and the pointer are checked before anything is created.
+  Status s = CheckName(checkpoint, why);
+  Pointer latest;
+  bool missing = false;
+  if (s == Status::kOk) {
+    s = store::ReadPointer(root, &latest, &missing, why);
+  }
+  if (s == Status::kOk) {
+    s = durable::MakeDirectories(root.empty() ? "." : root, why);
+  }
+  return s == Status::kOk
+             ? store::PrepareIn(root, checkpoint, false, directory, why)
+             : s;
+}
+
 Status CommitCheckpoint(const std::string& root, const std::string& checkpoint,
                         uint32_t parts, const SimulationRecord& at,
                         std::string* why) {
-  if (!IsCheckpointName(checkpoint)) {
-    return Fail(Status::kBadSchema, why,
-                "\"" + checkpoint + "\" cannot name a checkpoint");
+  Status s = CheckName(checkpoint, why);
+  if (s != Status::kOk) {
+    return s;
   }
   if (!IsManifestTime(at.time, at.time_unit)) {
     return Fail(Status::kBadSchema, why,
@@ -95,7 +159,7 @@ Status CommitCheckpoint(const std::string& root, const std::string& checkpoint,
   // checkpoint before, which may have been deleted to make room.
   Pointer latest;
   bool first = false;
-  Status s = ReadPointer(root, &latest, &first, why);
+  s = store::ReadPointer(root, &latest, &first, why);
   if (s != Status::kOk) {
     return s;
   }
@@ -103,36 +167,9 @@ Status CommitCheckpoint(const std::string& root, const std::string& checkpoint,
     return Fail(Status::kCorrupt, why,
                 "no number is left after that of " + latest.checkpoint);
   }
-  const std::string d = Join(root, checkpoint);
-  Manifest manifest;
-  manifest.checkpoint = checkpoint;
-  manifest.sequence =
-      latest.sequence + (latest.checkpoint == checkpoint ? 0 : 1);
-  manifest.step = at.step;
-  manifest.time = at.time;
-  manifest.time_unit = at.time_unit;
-  for (uint32_t i = 0; i < parts; ++i) {
-    ManifestPart part;
-    part.name = PartName(i);
-    bool missing = false;
-    s = durable::SizeOf(Join(d, part.name), &part.bytes, &missing, why);
-    if (s != Status::kOk) {
-      return s;
-    }
-    if (missing) {
-      return Fail(Status::kIo, why,
-                  "checkpoint " + checkpoint + " is not complete: " +
-                      part.name + " has not been closed");
-    }
-    manifest.parts.push_back(part);
-  }
-  s = durable::WriteFile(Join(d, kManifest), ToJson(manifest), why);
-  if (s != Status::kOk) {
-    return s;
-  }
-  return durable::WriteFile(Join(root, kPointer),
-                            ToJson(Pointer{checkpoint, manifest.sequence}),
-                            why);
+  return store::CommitAs(
+      root, checkpoint, parts, at,
+      latest.sequence + (latest.checkpoint == checkpoint ? 0 : 1), why);
 }
 
 Status FindLatest(const std::string& root, FoundCheckpoint* out,
@@ -140,15 +177,15 @@ Status FindLatest(const std::string& root, FoundCheckpoint* out,
   *out = FoundCheckpoint();
   Pointer latest;
   bool missing = false;
-  Status s = ReadPointer(root, &latest, &missing, why);
+  Status s = store::ReadPointer(root, &latest, &missing, why);
   if (s != Status::kOk || missing) {
     return s;
   }
   const std::string& checkpoint = latest.checkpoint;
   std::string text;
-  const std::string d = Join(root, checkpoint);
-  s = durable::ReadFile(Join(d, kManifest), kMaxManifestBytes, &text, &missing,
-                        why);
+  const std::string d = store::Join(root, checkpoint);
+  s = durable::ReadFile(store::Join(d, store::kManifest), kMaxManifestBytes,
+                        &text, &missing, why);
   if (s != Status::kOk) {
     return s;
   }
@@ -175,7 +212,7 @@ Status FindLatest(const std::string& root, FoundCheckpoint* out,
   }
   std::vector<std::string> paths;
   for (const ManifestPart& part : manifest.parts) {
-    const std::string path = Join(d, part.name);
+    const std::string path = store::Join(d, part.name);
     uint64_t bytes = 0;
     s = durable::SizeOf(path, &bytes, &missing, why);
     if (s != Status::kOk) {

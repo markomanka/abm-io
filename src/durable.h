@@ -39,6 +39,10 @@ Status SizeOf(const std::string& path, uint64_t* bytes, bool* missing,
 Status Remove(const std::string& path, uint64_t* bytes, bool* missing,
               std::string* why);
 
+/// Creates one directory, in a directory that exists; one already there is
+/// fine.
+Status MakeDirectory(const std::string& path, std::string* why);
+
 /// Creates a directory and any on the way, as `mkdir -p` does.
 Status MakeDirectories(const std::string& path, std::string* why);
 
