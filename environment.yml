@@ -3,7 +3,7 @@
 #   conda env create -f environment.yml     (or mamba / micromamba)
 #   conda activate abm-io
 #
-# For the MPI test, also install openmpi or mpich.
+# For the MPI test, also install openmpi or mpich; HDF5 stays without it.
 name: abm-io
 channels:
   - conda-forge
@@ -13,6 +13,9 @@ dependencies:
   - ninja
   - pkg-config
   - lz4-c
-  - hdf5
+  # Without MPI, which abm-io does not ask of HDF5. Left free, conda may pick the build
+  # with Open MPI, and then HighFive's CMake package stops, and with a C library older than
+  # 2.25 (sysroot_linux-64=2.17) programs do not link (docs/QUALITY-GATES.md).
+  - hdf5=*=nompi_*
   - highfive
   - gtest
