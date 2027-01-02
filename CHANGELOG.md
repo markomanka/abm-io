@@ -5,6 +5,27 @@ numbered as in [docs/RATIONALE.md](docs/RATIONALE.md); measurements are the sect
 [docs/FINDINGS.md](docs/FINDINGS.md). The plan for the numbers themselves is in
 [docs/VERSIONS.md](docs/VERSIONS.md).
 
+## 0.5.2 — 2 January 2027
+
+One correction to 0.5.1, for those who use abm-io with BioDynaMo. **The descriptions that `abm-gen` writes of BioDynaMo's classes
+did not compile with GCC.** The defect is in 0.4.0, 0.5.0 and 0.5.1. It stops the build, so no file was ever written wrongly because of it.
+
+`abmio/biodynamo.h` declared `InlineVector<T*, N>` with `std::size_t N`, where BioDynaMo has `uint16_t`. Clang finds such a declaration
+and GCC does not. The BioDynaMo fork found it. CI had compiled the descriptions with Clang only, and the miniature BioDynaMo in the tests had the
+same mistake on both sides; CI now compiles them with GCC 14 and 15 too.
+
+The same header now also declares `ScalarField*`, `VectorField*` and `Continuum*`, stored like `DiffusionGrid*`, by the continuum's identifier. A
+project that declared one of them itself removes its own declaration. `abm-gen` itself is unchanged, and was tried with libclang 19 to 23,
+which give the same output as 18 (`docs/GENERATOR.md`, *Running it*).
+
+Nothing else changes: no format, and nothing in the compiled library. 0.5.0, 0.5.1 and 0.5.2 read each other's files.
+
+**Known limitations:** those of 0.5.1. A run killed just before a checkpoint becomes visible cannot save that checkpoint again until its folder is
+deleted by hand; this is corrected for 0.6.0, whose numbered checkpoints make it possible. **0.6.0 will refuse checkpoints written by 0.3.0 to 0.5.2**, so
+they are for trying things out, not for keeping.
+
+This version was made on the branch `maint/0.5`, because `main` already held changes to formats and interfaces.
+
 ## 0.5.1 — 26 December 2026
 
 One correction to 0.5.0, which everyone who writes checkpoints should take. **A checkpoint cut short by a
