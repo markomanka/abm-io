@@ -68,8 +68,8 @@ Checked against the code on 27 December 2026, at version 0.5.1. Versions to come
   tissue that moves ([STRUCTURES.md](STRUCTURES.md), *What continuum fields must leave room for*); the producer and the creation time as attributes
   of the file's root (`abmio.Provenance` has fields for abm-io's version and the time); one file shared by all
   processes through parallel HDF5.
-- *When a checkpoint cannot be saved:* finding the newest checkpoint of several folders at a restart, and the wait for a missing folder
-  ([SAVE-FAILURES.md](SAVE-FAILURES.md), *What is built*). Saving in several folders, the hook that may ask and the messages to the
+- *When a checkpoint cannot be saved:* the part for runs of many processes ([SAVE-FAILURES.md](SAVE-FAILURES.md), *What is built*). For a
+  single process, saving in several folders, restarting from the newest of them, the hooks that may ask and the messages to the
   simulator's log exist (`include/abmio/save.h`, `notice.h`).
 - *Compression:* `auto`, and gzip. The writer's choice is LZ4 or none (`CheckpointOptions::lz4`); the rule for
   `auto` exists only in the Rust experiment (`rust/src/policy.rs`).
@@ -433,7 +433,12 @@ of the things that note asks for, and which this provides.
   none read from these files can leave the directory. No checkpoint is deleted; which ones to keep is
   the simulator's choice. A writer that does not finish deletes its own `….h5.tmp`, and says so through
   `CheckpointOptions::notify` (`abmio/notice.h`), which a simulator connects to its log. With several folders
-  (`abmio/save.h`) each has its own `latest`, and the numbers go on from one folder to another and may have gaps.
+  (`abmio/save.h`) each has its own `latest`, and the numbers go on from one folder to another and may have gaps;
+  and each also has `<root>/newest`, which says where the newest checkpoint of the whole run is
+  ([SAVE-FAILURES.md](SAVE-FAILURES.md)). `FindLatest` does not need it.
+- **A checkpoint that has been visible is never written again; one that never was may be.** A run killed between the manifest and the pointer
+  leaves one, whose number the pointer has not reached. The cases are in [SAVE-FAILURES.md](SAVE-FAILURES.md), *A checkpoint left
+  just before it became visible*.
 - **At large process counts, writers are grouped.** One file per process is the form that must always work,
   not the form to use at any scale: on a parallel file system, tens of thousands of files per checkpoint
   become a metadata bottleneck, and closing them can cost more than the step that produced them. Writers are

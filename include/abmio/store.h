@@ -4,6 +4,8 @@
 //
 //   <root>/latest                     the pointer: names the newest checkpoint
 //                                     and its number
+//   <root>/newest                     only with abmio/save.h: where the newest
+//                                     checkpoint of the whole run is
 //   <root>/<checkpoint>/part-00000.h5 one file per writer, each written as
 //                                     part-00000.h5.tmp and renamed when closed
 //   <root>/<checkpoint>/manifest.json lists the parts and their sizes,
@@ -37,9 +39,12 @@ std::string PartName(uint32_t part);
 
 /// Creates <root>/<checkpoint>, and <root> if it is missing, and sets
 /// `directory` to it, where the parts are then written. A checkpoint that
-/// already has a manifest is not reopened. A root whose pointer cannot be read
-/// is refused here, before anything is written, since the new checkpoint could
-/// not be numbered. `why` receives a sentence on failure, here and below.
+/// has become visible is not reopened. One that was left with a manifest by a
+/// run killed just before it became visible may be written again: its number
+/// is not below that of the checkpoint the pointer names. A root whose pointer
+/// cannot be read is refused here, before anything is written, since the new
+/// checkpoint could not be numbered. `why` receives a sentence on failure, here
+/// and below.
 Status PrepareCheckpoint(const std::string& root, const std::string& checkpoint,
                          std::string* directory, std::string* why);
 

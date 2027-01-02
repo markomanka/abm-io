@@ -35,6 +35,7 @@ namespace store {
 
 const char* const kManifest = "manifest.json";
 const char* const kPointer = "latest";
+const char* const kNewest = "newest";
 
 std::string Join(const std::string& directory, const std::string& name) {
   if (directory.empty()) {
@@ -57,8 +58,71 @@ Status ReadPointer(const std::string& root, Pointer* out, bool* missing,
                           : Fail(s, why, Join(root, kPointer) + ": " + problem);
 }
 
+Status ReadNewest(const std::string& root, Newest* out, bool* missing,
+                  std::string* why) {
+  std::string text;
+  Status s = durable::ReadFile(Join(root, kNewest), kMaxManifestBytes, &text,
+                               missing, why);
+  if (s != Status::kOk || *missing) {
+    return s;
+  }
+  std::string problem;
+  s = ParseNewest(text.data(), text.size(), out, &problem);
+  return s == Status::kOk ? s
+                          : Fail(s, why, Join(root, kNewest) + ": " + problem);
+}
+
+Status ReadManifest(const std::string& root, const std::string& checkpoint,
+                    Manifest* out, bool* missing, std::string* why) {
+  std::string text;
+  const Status s = durable::ReadFile(Join(Join(root, checkpoint), kManifest),
+                                     kMaxManifestBytes, &text, missing, why);
+  if (s != Status::kOk || *missing) {
+    return s;
+  }
+  return ParseManifest(text.data(), text.size(), out, why);
+}
+
+namespace {
+
+// Whether a checkpoint that has a manifest was never visible in this folder:
+// the run was killed, or the disk failed, between the manifest and the
+// pointer. Numbers only go up, so the pointer has then not reached this one's.
+// A folder that has no pointer has either never had a visible checkpoint or
+// lost the pointer. `newest` tells these apart, since it is written before the
+// first checkpoint and after each; without it nothing is assumed.
+Status NeverVisible(const std::string& root, const std::string& checkpoint,
+                    const Pointer& latest, bool* never, std::string* why) {
+  *never = false;
+  Manifest manifest;
+  bool missing = false;
+  Status s = ReadManifest(root, checkpoint, &manifest, &missing, why);
+  if (s == Status::kIo) {
+    return s;
+  }
+  if (s != Status::kOk || missing || manifest.checkpoint != checkpoint) {
+    return Status::kOk;  // not one this abm-io wrote here: left alone
+  }
+  if (latest.sequence != 0) {
+    *never =
+        latest.checkpoint != checkpoint && manifest.sequence >= latest.sequence;
+    return Status::kOk;
+  }
+  Newest newest;
+  s = ReadNewest(root, &newest, &missing, why);
+  if (s == Status::kIo) {
+    return s;
+  }
+  *never = s == Status::kOk && !missing && manifest.sequence > newest.sequence;
+  return Status::kOk;
+}
+
+}  // namespace
+
 Status PrepareIn(const std::string& root, const std::string& checkpoint,
-                 bool reopen, std::string* directory, std::string* why) {
+                 bool reopen, std::string* directory, bool* again,
+                 std::string* why) {
+  *again = false;
   Status s = CheckName(checkpoint, why);
   if (s != Status::kOk) {
     return s;
@@ -79,9 +143,18 @@ Status PrepareIn(const std::string& root, const std::string& checkpoint,
   if (s != Status::kOk) {
     return s;
   }
-  if (!missing && (!reopen || latest.checkpoint == checkpoint)) {
-    return Fail(Status::kBadSchema, why,
-                "checkpoint " + checkpoint + " is already complete");
+  if (!missing) {
+    *again = reopen && latest.checkpoint != checkpoint;
+    if (!*again) {
+      s = NeverVisible(root, checkpoint, latest, again, why);
+      if (s != Status::kOk) {
+        return s;
+      }
+    }
+    if (!*again) {
+      return Fail(Status::kBadSchema, why,
+                  "checkpoint " + checkpoint + " is already complete");
+    }
   }
   *directory = d;
   return Status::kOk;
@@ -137,8 +210,9 @@ Status PrepareCheckpoint(const std::string& root, const std::string& checkpoint,
   if (s == Status::kOk) {
     s = durable::MakeDirectories(root.empty() ? "." : root, why);
   }
+  bool again = false;
   return s == Status::kOk
-             ? store::PrepareIn(root, checkpoint, false, directory, why)
+             ? store::PrepareIn(root, checkpoint, false, directory, &again, why)
              : s;
 }
 
@@ -182,10 +256,9 @@ Status FindLatest(const std::string& root, FoundCheckpoint* out,
     return s;
   }
   const std::string& checkpoint = latest.checkpoint;
-  std::string text;
   const std::string d = store::Join(root, checkpoint);
-  s = durable::ReadFile(store::Join(d, store::kManifest), kMaxManifestBytes,
-                        &text, &missing, why);
+  Manifest manifest;
+  s = store::ReadManifest(root, checkpoint, &manifest, &missing, why);
   if (s != Status::kOk) {
     return s;
   }
@@ -193,11 +266,6 @@ Status FindLatest(const std::string& root, FoundCheckpoint* out,
     return Fail(Status::kCorrupt, why,
                 "the pointer names checkpoint " + checkpoint +
                     ", which has no manifest");
-  }
-  Manifest manifest;
-  s = ParseManifest(text.data(), text.size(), &manifest, why);
-  if (s != Status::kOk) {
-    return s;
   }
   if (manifest.checkpoint != checkpoint) {
     return Fail(

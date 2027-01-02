@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -86,7 +87,7 @@ class Save : public ::testing::Test {
   }
 
   // The newest checkpoint of one folder, as "name number"; "-" for none.
-  static std::string Newest(const std::string& folder) {
+  static std::string NewestIn(const std::string& folder) {
     FoundCheckpoint found;
     std::string problem;
     if (FindLatest(folder, &found, &problem) != Status::kOk) {
@@ -120,8 +121,8 @@ TEST_F(Save, TheFirstFolderIsUsedWhileItWorks) {
     ASSERT_EQ(Run(&saver, step), Status::kOk) << why;
     EXPECT_EQ(saved_in, a);
   }
-  EXPECT_EQ(Newest(a), "s2 2");
-  EXPECT_EQ(Newest(b), "-");
+  EXPECT_EQ(NewestIn(a), "s2 2");
+  EXPECT_EQ(NewestIn(b), "-");
   EXPECT_TRUE(log.empty());
 }
 
@@ -134,8 +135,8 @@ TEST_F(Save, TheNextFolderTakesOverAndTheNumbersGoOn) {
   log.clear();
   ASSERT_EQ(Run(&saver, 3), Status::kOk) << why;
   EXPECT_EQ(saved_in, b);
-  EXPECT_EQ(Newest(b), "s3 3");
-  EXPECT_EQ(Newest(a), "s2 2");
+  EXPECT_EQ(NewestIn(b), "s3 3");
+  EXPECT_EQ(NewestIn(a), "s2 2");
   ASSERT_EQ(log.size(), 2u);
   EXPECT_EQ(Count(Notice::kWarning, "could not be saved in " + a +
                                         ": no room. Trying " + b + "."),
@@ -144,7 +145,7 @@ TEST_F(Save, TheNextFolderTakesOverAndTheNumbersGoOn) {
   full.clear();
   ASSERT_EQ(Run(&saver, 4), Status::kOk) << why;
   EXPECT_EQ(saved_in, a);
-  EXPECT_EQ(Newest(a), "s4 4");
+  EXPECT_EQ(NewestIn(a), "s4 4");
 }
 
 TEST_F(Save, TheHighestNumberOfAllFoldersIsFoundAtTheStart) {
@@ -159,7 +160,7 @@ TEST_F(Save, TheHighestNumberOfAllFoldersIsFoundAtTheStart) {
   ASSERT_EQ(saver.Start(&why), Status::kOk) << why;
   EXPECT_EQ(Count(Notice::kWarning, "up to number 3 elsewhere"), 1);
   ASSERT_EQ(Run(&saver, 4), Status::kOk) << why;
-  EXPECT_EQ(Newest(a), "s4 4");
+  EXPECT_EQ(NewestIn(a), "s4 4");
 }
 
 TEST_F(Save, WithoutAHookEveryReasonIsReturned) {
@@ -172,7 +173,7 @@ TEST_F(Save, WithoutAHookEveryReasonIsReturned) {
                      ": no room");
   EXPECT_EQ(saved_in, "");
   EXPECT_EQ(Count(Notice::kError, why), 1);
-  EXPECT_EQ(Newest(a), "s1 1") << "the one before stays in force";
+  EXPECT_EQ(NewestIn(a), "s1 1") << "the one before stays in force";
 }
 
 TEST_F(Save, TheHookMakesRoomAndTriesAgain) {
@@ -215,7 +216,7 @@ TEST_F(Save, TheHookNamesAnotherFolderWhichIsFirstFromThenOn) {
   full = {a, b};
   ASSERT_EQ(Run(&saver, 2), Status::kOk) << why;
   EXPECT_EQ(saved_in, c);
-  EXPECT_EQ(Newest(c), "s2 2");
+  EXPECT_EQ(NewestIn(c), "s2 2");
   // The file was not a folder: asked again, without trying the others again.
   ASSERT_EQ(asked.size(), 2u);
   ASSERT_EQ(asked[1].tried.size(), 1u);
@@ -250,7 +251,7 @@ TEST_F(Save, TheHookMayNameAFolderOfThePolicy) {
   EXPECT_EQ(saved_in, b);
   ASSERT_EQ(Run(&saver, 2), Status::kOk) << why;
   EXPECT_EQ(saved_in, b);
-  EXPECT_EQ(Newest(a), "-");
+  EXPECT_EQ(NewestIn(a), "-");
 }
 
 TEST_F(Save, AHookThatThrowsGivesUp) {
@@ -273,7 +274,7 @@ TEST_F(Save, AFolderThatHasGoneIsNotCreatedAgain) {
   EXPECT_EQ(saved_in, b);
   EXPECT_FALSE(Exists(a));
   EXPECT_EQ(Count(Notice::kWarning, a + ": the folder is missing"), 1);
-  EXPECT_EQ(Newest(b), "s2 2");
+  EXPECT_EQ(NewestIn(b), "s2 2");
 
   // What is left when a disk is unmounted: an empty folder of that name.
   ASSERT_EQ(::mkdir(a.c_str(), 0755), 0);
@@ -290,7 +291,57 @@ TEST_F(Save, AFolderThatHasGoneIsNotCreatedAgain) {
   Move(top + "/unplugged", a);
   ASSERT_EQ(Run(&saver, 4), Status::kOk) << why;
   EXPECT_EQ(saved_in, a);
-  EXPECT_EQ(Newest(a), "s4 4");
+  EXPECT_EQ(NewestIn(a), "s4 4");
+}
+
+// The same for a folder that held no checkpoint yet: its file `newest` tells.
+TEST_F(Save, AFolderNeverUsedIsMissedToo) {
+  CheckpointSaver saver(Policy({a, b}));
+  ASSERT_EQ(Run(&saver, 1), Status::kOk) << why;
+  ASSERT_TRUE(Exists(b + "/newest"));
+  Move(b, top + "/unplugged");
+  ASSERT_EQ(::mkdir(b.c_str(), 0755), 0);
+  log.clear();
+  ASSERT_EQ(Run(&saver, 2), Status::kOk) << why;
+  ASSERT_EQ(Run(&saver, 3), Status::kOk) << why;
+  EXPECT_EQ(Count(Notice::kWarning, "its file `newest` is gone"), 1)
+      << "said once, and before the folder is needed";
+  EXPECT_FALSE(Exists(b + "/newest")) << "nothing is written on another disk";
+  full = {a};
+  EXPECT_EQ(Run(&saver, 4), Status::kIo);
+  EXPECT_FALSE(Exists(b + "/s4"));
+  // Back again, it is told, and the next loss is said again.
+  full.clear();
+  ASSERT_EQ(::rmdir(b.c_str()), 0);
+  Move(top + "/unplugged", b);
+  ASSERT_EQ(Run(&saver, 5), Status::kOk) << why;
+  Newest told;
+  std::ifstream f(b + "/newest");
+  const std::string text((std::istreambuf_iterator<char>(f)),
+                         std::istreambuf_iterator<char>());
+  ASSERT_EQ(ParseNewest(text.data(), text.size(), &told, &why), Status::kOk);
+  EXPECT_EQ(told.checkpoint, "s5");
+  EXPECT_EQ(told.folder, FolderText(a));
+  EXPECT_EQ(told.folders,
+            (std::vector<std::string>{FolderText(a), FolderText(b)}));
+  Move(b, top + "/unplugged");
+  ASSERT_EQ(Run(&saver, 6), Status::kOk) << why;
+  EXPECT_EQ(Count(Notice::kWarning, "could not be told"), 2);
+}
+
+// A number given in a folder that has gone is not given twice.
+TEST_F(Save, TheNumberGoesOnFromWhatTheFoldersWereTold) {
+  {
+    CheckpointSaver saver(Policy({a, b}));
+    full = {a};
+    ASSERT_EQ(Run(&saver, 1), Status::kOk) << why;
+    ASSERT_EQ(Run(&saver, 2), Status::kOk) << why;
+    full.clear();
+  }
+  Move(b, top + "/unplugged");
+  CheckpointSaver saver(Policy({a}));
+  ASSERT_EQ(Run(&saver, 3), Status::kOk) << why;
+  EXPECT_EQ(NewestIn(a), "s3 3");
 }
 
 TEST_F(Save, AFolderEmptiedOnPurposeIsTakenAtTheNextStart) {
@@ -300,7 +351,7 @@ TEST_F(Save, AFolderEmptiedOnPurposeIsTakenAtTheNextStart) {
   ASSERT_EQ(saver.Start(&why), Status::kOk) << why;
   ASSERT_EQ(Run(&saver, 2), Status::kOk) << why;
   EXPECT_EQ(saved_in, a);
-  EXPECT_EQ(Newest(a), "s2 2") << "the count goes on";
+  EXPECT_EQ(NewestIn(a), "s2 2") << "the count goes on";
 }
 
 TEST_F(Save, ADamagedPointerIsRefusedAtTheStartAndPassedOverLater) {
@@ -310,7 +361,7 @@ TEST_F(Save, ADamagedPointerIsRefusedAtTheStartAndPassedOverLater) {
   log.clear();
   ASSERT_EQ(Run(&saver, 2), Status::kOk) << why;
   EXPECT_EQ(saved_in, b);
-  EXPECT_EQ(Newest(b), "s2 2");
+  EXPECT_EQ(NewestIn(b), "s2 2");
   EXPECT_EQ(Count(Notice::kWarning, "malformed"), 1);
 
   CheckpointSaver next(Policy({b, a}));
@@ -358,7 +409,7 @@ TEST_F(Save, ARefusalThatIsNotTheFoldersIsReturnedAtOnce) {
             Status::kBadSchema);
   EXPECT_EQ(writes, 1);
   EXPECT_NE(why.find("two fields"), std::string::npos) << why;
-  EXPECT_EQ(Newest(b), "-");
+  EXPECT_EQ(NewestIn(b), "-");
 }
 
 // The pointer cannot be replaced, because a folder stands where it goes. The
@@ -390,7 +441,7 @@ TEST_F(Save, TwoSimulationsInOneProcessKeepTheirOwnNumbersAndMessages) {
   CheckpointSaver second(policy);
   ASSERT_EQ(Run(&first, 1), Status::kOk) << why;
   ASSERT_EQ(Run(&second, 1), Status::kOk) << why;
-  EXPECT_EQ(Newest(c), "s1 1");
+  EXPECT_EQ(NewestIn(c), "s1 1");
   log.clear();
   other.clear();
   full = {c};
